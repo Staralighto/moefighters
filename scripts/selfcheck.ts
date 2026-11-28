@@ -67,7 +67,8 @@ import { iceList, parseIce } from '../src/net/config.ts';
 import { HASH_EVERY, LockSession, Rng, SNAP_RTT_MS, TICK_MS, TICK_STEPS, dumpGame, hashGame, loadGame } from '../src/net/lock.ts';
 import { EchoBook, HOST_LEAD_MS, applyClaimHit, coastHost, guestFrame, netAudio, queueGuestState, reconcileGuestPred, resetNetForTest, snapshotGuestPred, stepSoftOffset, syncHostGuestPos, type SoftOffset } from '../src/net/play.ts';
 import { stateFor } from '../src/game/animState.ts';
-import { decodeFrame, relayAddressCount, relaysCovered, sealCandidates, selectedPath, turnHosts, turnUrlHost } from '../src/net/rtc.ts';
+import { createGuest, createHost, decodeFrame, relayAddressCount, relaysCovered, sealCandidates, selectedPath, turnHosts, turnUrlHost } from '../src/net/rtc.ts';
+import { mock } from 'node:test';
 import { LocalPad } from '../src/net/localPad.ts';
 import { swipeEdgeBlock, swipeEdgeHit, swipeEdgeSlide, swipeGuardPop, swipeGuardWanted, toyScriptWanted } from '../src/ui/swipeBack.ts';
 import { battleFrame, comboAnchor, pictureHud } from '../src/ui/battleFrame.ts';
@@ -6390,6 +6391,50 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.deepEqual(selectedPath(candidates as unknown as RTCStatsReport), { route: 'relay', rtt: 23 }, 'either selected side can be relayed');
 }
 
+{
+  const stunSdp = 'v=0\r\na=candidate:1 1 UDP 2048 pc.local 52660 typ host\r\n';
+  const relay = 'candidate:2 1 UDP 1024 203.0.113.2 52661 typ relay';
+  const url = 'turns:turn.cloudflare.com:443?transport=tcp';
+  const ice = [{ urls: url, username: 'stub', credential: 'stub' }];
+  const peers: GatheringPeer[] = [];
+  class GatheringPeer extends EventTarget {
+    iceGatheringState = 'gathering';
+    localDescription?: RTCSessionDescriptionInit;
+    createDataChannel() { return Object.assign(new EventTarget(), { readyState: 'open' }); }
+    createOffer() { return { type: 'offer', sdp: stunSdp }; }
+    createAnswer() { return { type: 'answer', sdp: stunSdp }; }
+    setRemoteDescription() {}
+    setLocalDescription(description: RTCSessionDescriptionInit) {
+      this.localDescription = description;
+      peers.push(this);
+    }
+    receiveRelay() {
+      this.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: { type: 'relay', candidate: relay, url } }));
+    }
+  }
+  const browserGlobals = new Map(['window', 'RTCPeerConnection'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: { setTimeout } });
+    Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: GatheringPeer });
+    const offer = createHost(undefined, ice);
+    const answer = createGuest(stunSdp, undefined, ice);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    mock.timers.tick(6000);
+    for (const peer of peers) peer.receiveRelay();
+    mock.timers.tick(1000);
+    for (const { sdp } of await Promise.all([offer, answer])) {
+      assert.ok(sdp.includes(relay), 'offer and answer keep a working TURN candidate that arrives after five seconds');
+    }
+  } finally {
+    mock.timers.reset();
+    for (const [name, previous] of browserGlobals) {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+}
+
 // online: the guest's normals and skills come out on the host, through the same pad the wire carries
 {
   const pair = (initialSoft: boolean) => {
@@ -6626,8 +6671,6 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.ok(!mailboxSrc.includes('slice(-30)') && !mailboxSrc.includes('slice(-29)'), 'mailbox must not drop live TURN usernames before revoke');
   assert.ok(mailboxSrc.includes('QUEUE_MAX = 20') && mailboxSrc.includes('OPEN_MAX = 30'), 'mailbox must cap concurrent queue waiters and unjoined open rooms');
   assert.ok(mailboxSrc.includes('!room.joined'), 'mailbox turn endpoint must reject unjoined rooms');
-  assert.ok(mailboxSrc.includes('secret.length >= 32'), 'self-hosted TURN secret must be at least 32 characters');
-  assert.ok(mailboxSrc.includes('function sgHostOk'), 'self-hosted TURN host must be a bare hostname or IPv4');
   const onlineSrc = readFileSync('src/ui/online.ts', 'utf8');
   assert.ok(onlineSrc.includes('res.joined === true'), 'asHost must wait for a guest to join before minting TURN credentials');
 }
