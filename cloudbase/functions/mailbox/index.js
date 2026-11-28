@@ -55,11 +55,11 @@ function originState(event) {
 }
 
 function clientIpOf(event) {
-  // The Web SCF adapter has no verified client IP. Its calls share one quota bucket.
+  // The Web SCF adapter has no verified client IP. Never trust a forwarded header here.
   const raw = event?.requestContext?.sourceIp;
   const ip = typeof raw === 'string' ? raw.trim() : '';
   if (isIP(ip) === 4) return ip;
-  if (isIP(ip) !== 6 || ip.includes('%')) return 'unknown';
+  if (isIP(ip) !== 6 || ip.includes('%')) return '';
   const normalized = new URL('http://[' + ip + ']/').hostname.slice(1, -1);
   if (!normalized.startsWith('::ffff:')) return normalized;
   const [high, low] = normalized.slice(7).split(':').map(part => parseInt(part, 16));
@@ -320,6 +320,10 @@ const QUEUE_SCAN = QUEUE_MAX + 10;
 
 const waitingQueue = () => db.collection('queue').where({ 'data.status': 'wait' });
 
+function assignment(row) {
+  return { role: row.role, code: row.code, ...(row.key ? { key: row.key } : {}) };
+}
+
 async function admitWaiter(ticket, build, now, sid) {
   return db.runTransaction(async tx => {
     const doc = tx.collection('queue').doc(ticket);
@@ -349,7 +353,9 @@ async function pair(ticket, build, now, sid, guestAuth) {
   const allRows = (Array.isArray(found.data) ? found.data : []).map(peel).filter(Boolean);
   for (const d of allRows) {
     if (liveRow(d)) continue;
-    try { await db.collection('queue').doc(idOf(d)).remove(); } catch { /* the next poll tries again */ }
+    try {
+      await db.collection('queue').where({ _id: idOf(d), 'data.status': 'wait', 'data.seen': d.seen }).remove();
+    } catch { /* the next poll tries again */ }
   }
   const liveWaiters = allRows.filter(liveRow);
   // A stale row from the same page can outlive its drop request. Never pair a retry with it.
@@ -363,29 +369,38 @@ async function pair(ticket, build, now, sid, guestAuth) {
     if (Array.isArray(found.data) && found.data.length < QUEUE_SCAN) return { wait: true, otherWaiting: false };
     return { wait: true };
   }
-  // Matched rooms and their unread host tickets may never see another request.
+  // Matched rooms and their tickets may never see another request.
   await Promise.all([pruneExpired('rooms', now), pruneExpired('queue', now)]);
   const code = makeCode();
   const key = makeKey();
-  const tx = await db.startTransaction();
-  try {
-    const fresh = peel(one(await tx.collection('queue').doc(idOf(other)).get()));
+  return db.runTransaction(async tx => {
+    const queue = tx.collection('queue');
+    const guest = queue.doc(ticket);
+    const mine = await guest.get();
+    if (mine.code) throw mine;
+    const current = peel(one(mine));
+    if (current?.role && ms(current.expireAt) > now) return assignment(current);
+
+    const host = queue.doc(idOf(other));
+    const read = await host.get();
+    if (read.code) throw read;
+    const fresh = peel(one(read));
     const room = tx.collection('rooms').doc(code);
-    const clash = peel(one(await room.get()));
-    if (!fresh || fresh.status !== 'wait' || !sameBuild(fresh.build, build) || (clash && ms(clash.expireAt) > now)) {
-      await tx.rollback();
+    const roomRead = await room.get();
+    if (roomRead.code) throw roomRead;
+    const clash = peel(one(roomRead));
+    if (!liveRow(fresh) || fresh.status !== 'wait' || !sameBuild(fresh.build, build) || (clash && ms(clash.expireAt) > now)) {
       return { wait: true };
     }
     const row = { build, at: now, expireAt: now + TTL, status: 'gone', code };
-    await room.set({ data: { offer: '', answer: '', key, ...(guestAuth ? { guestKey: ticket } : {}), joined: true, expireAt: now + TTL } });
-    await tx.collection('queue').doc(idOf(other)).update({ data: { ...row, role: 'host', key } });
-    await tx.collection('queue').doc(ticket).remove();
-    await tx.commit();
+    const roomWrite = await room.set({ data: { offer: '', answer: '', key, ...(guestAuth ? { guestKey: ticket } : {}), joined: true, expireAt: now + TTL } });
+    if (roomWrite.code) throw roomWrite;
+    const hostWrite = await host.set({ data: { ...row, role: 'host', key } });
+    if (hostWrite.code) throw hostWrite;
+    const guestWrite = await guest.set({ data: { ...row, role: 'guest' } });
+    if (guestWrite.code) throw guestWrite;
     return { role: 'guest', code };
-  } catch {
-    try { await tx.rollback(); } catch { /* already finished */ }
-    return { wait: true };
-  }
+  }).catch(() => ({ wait: true }));
 }
 
 async function queue(body, now, reply) {
@@ -406,10 +421,7 @@ async function queue(body, now, reply) {
   const guestAuth = body.guestAuth === true;
   const build = guestAuth ? body.build + ':' + hash + ':guest' : hash ? body.build + ':' + hash : body.build;
   const me = peel(one(await db.collection('queue').doc(ticket).get()));
-  if (me && me.role && ms(me.expireAt) > now) {
-    try { await db.collection('queue').doc(ticket).remove(); } catch { /* best effort cleanup */ }
-    return reply(200, { role: me.role, code: me.code, ...(me.key ? { key: me.key } : {}) });
-  }
+  if (me?.role && ms(me.expireAt) > now) return reply(200, assignment(me));
   const result = await pair(ticket, build, now, sid, guestAuth);
   if (result.busy) return reply(429, { error: 'busy' });
   if (result.role) return reply(200, result);
@@ -749,45 +761,15 @@ async function noteMintedUsers(mintedUsers, now, day, month) {
   return false;
 }
 
-/* Bare hostname or IPv4. A port, userinfo, or path would retarget the credential. */
-function sgHostOk(host) {
-  if (typeof host !== 'string' || host.length < 1 || host.length > 253) return false;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
-    return host.split('.').every(p => Number(p) <= 255 && String(Number(p)) === p);
-  }
-  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(host);
-}
-
-/* The static secret is a master key: a leaked username/password can be brute-forced offline
-   when it is short, and a forged credential skips every mailbox valve until the secret rotates. */
-function sgSecretOk(secret) {
-  return typeof secret === 'string' && secret.length >= 32 && /^[\x21-\x7e]+$/.test(secret);
-}
-
-/* Coturn REST credential (draft-uberti time-limited username). Null when the Singapore
-   host is not configured, so local checks and a missing env keep today's Cloudflare-only list.
-   The username is not a Cloudflare user and must not be passed to /revoke. */
-function sgTurnServer(code, now) {
-  const host = (process.env.SG_TURN_HOST || '').trim().toLowerCase();
-  const secret = (process.env.SG_TURN_SECRET || '').trim();
-  if (!sgHostOk(host) || !sgSecretOk(secret)) return null;
-  const username = Math.floor(now / 1000) + TURN_TTL + ':room-' + code;
-  const credential = crypto.createHmac('sha1', secret).update(username).digest('base64');
-  return {
-    urls: [
-      'turn:' + host + ':3478?transport=udp',
-      'turn:' + host + ':3478?transport=tcp',
-    ],
-    username,
-    credential,
-  };
+function cachedTurn(room) {
+  if (!Array.isArray(room.iceServers)) return [];
+  // A room opened before deployment may still contain the retired coturn credential.
+  return room.iceServers.filter(server => !/^\d+:room-/.test(server.username));
 }
 
 /* Short-lived TURN credentials (600s), bound to a joined room, cached per room,
    rate-limited per IP, and guarded by a daily/monthly Cloudflare GraphQL egress circuit breaker
-   that actively revokes in-flight Cloudflare credentials on abnormal traffic spikes.
-   Singapore is attached only after those gates. A Cloudflare HTTP failure still returns it;
-   a trip returns nothing and does not cache it. */
+   that actively revokes in-flight Cloudflare credentials on abnormal traffic spikes. */
 async function turn(body, now, reply, event) {
   const room = await liveRoom(body.code, now);
   const allowed = room => {
@@ -806,16 +788,16 @@ async function turn(body, now, reply, event) {
     return reply(200, { iceServers: [] });
   }
   if (gate.blocked) return reply(200, { iceServers: [] });
-  if (Array.isArray(room.iceServers) && room.iceServers.length > 0) {
-    return reply(200, { iceServers: room.iceServers });
-  }
+  const cached = cachedTurn(room);
+  if (cached.length > 0) return reply(200, { iceServers: cached });
   if (room.turnMinted) return reply(200, { iceServers: [] });
   const id = (process.env.TURN_KEY_ID || '').trim();
   const secret = (process.env.TURN_KEY_SECRET || '').trim();
   if (!id || !secret) return reply(200, { iceServers: [] });
   // Fail closed only when this call would mint. A probe blip must not strip a cached credential.
   if (gate.probeError) return reply(200, { iceServers: [] });
-  const ipKey = ipHash(clientIpOf(event), day);
+  const clientIp = clientIpOf(event);
+  const ipKey = clientIp ? ipHash(clientIp, day) : '';
 
   const reserved = await withQuota(async () => {
     const tx = await db.startTransaction();
@@ -830,9 +812,10 @@ async function turn(body, now, reply, event) {
         await tx.rollback();
         return { stop: 'tripped' };
       }
-      if (Array.isArray(fresh.iceServers) && fresh.iceServers.length > 0) {
+      const iceServers = cachedTurn(fresh);
+      if (iceServers.length > 0) {
         await tx.rollback();
-        return { stop: 'cache', iceServers: fresh.iceServers };
+        return { stop: 'cache', iceServers };
       }
       if (fresh.turnMinted) {
         await tx.rollback();
@@ -845,12 +828,14 @@ async function turn(body, now, reply, event) {
         return { stop: 'cap' };
       }
       const ips = sameDay && q.ips && typeof q.ips === 'object' ? { ...q.ips } : {};
-      const ipEntry = ips[ipKey] || { c: 0, t: 0 };
-      if (ms(ipEntry.c) >= TURN_IP_DAILY_MAX || (ms(ipEntry.t) > 0 && now - ms(ipEntry.t) < TURN_IP_CD_MS)) {
-        await tx.rollback();
-        return { stop: 'ip' };
+      if (ipKey) {
+        const ipEntry = ips[ipKey] || { c: 0, t: 0 };
+        if (ms(ipEntry.c) >= TURN_IP_DAILY_MAX || (ms(ipEntry.t) > 0 && now - ms(ipEntry.t) < TURN_IP_CD_MS)) {
+          await tx.rollback();
+          return { stop: 'ip' };
+        }
+        ips[ipKey] = { c: ms(ipEntry.c) + 1, t: now };
       }
-      ips[ipKey] = { c: ms(ipEntry.c) + 1, t: now };
       const patch = { day, count: used + 1, ips, expireAt: now + 32 * 86400 * 1000 };
       if (gate.usage) {
         patch.checkedAt = now;
@@ -894,21 +879,12 @@ async function turn(body, now, reply, event) {
     // Re-read the quota doc. A trip written while Cloudflare was minting must stick,
     // and this username has to be revoked instead of wiping trippedDay.
     if (await noteMintedUsers(mintedUsers, now, day, month)) return reply(200, { iceServers: [] });
-    return publish(iceServers);
-  } catch {
-    // Quota, join, and the probe already passed. Cloudflare being down must not hide the
-    // self-hosted server. A trip planted during the failed call still returns nothing.
-    if (tripped(await readQuota(), day, month)) return reply(200, { iceServers: [] });
-    return publish([]);
-  }
-
-  async function publish(cfServers) {
-    const sg = sgTurnServer(body.code, now);
-    const issued = sg ? [sg, ...cfServers] : cfServers;
-    if (issued.length > 0) {
-      try { await liveRoomQuery(body.code, room, now).update({ 'data.iceServers': issued }); } catch { /* best effort cache */ }
+    if (iceServers.length > 0) {
+      try { await liveRoomQuery(body.code, room, now).update({ 'data.iceServers': iceServers }); } catch { /* best effort cache */ }
     }
-    return reply(200, { iceServers: issued });
+    return reply(200, { iceServers });
+  } catch {
+    return reply(200, { iceServers: [] });
   }
 }
 

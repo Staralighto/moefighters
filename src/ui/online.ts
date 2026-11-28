@@ -817,7 +817,7 @@ async function matched(signal: AbortSignal, picked: OnlinePick): Promise<void> {
       await offerSide(signal, picked, code, key, host.link, host.sdp, MATCH_BOARD);
     } else await joinSide(signal, picked, code, MATCH_BOARD, 2, id);
   } finally {
-    // Cancel already took the id and is removing it. A matched ticket is already gone on the server.
+    // The mailbox retains matched tickets until expiry so an HTTP retry can recover the assignment.
     if (waiting && queueTicket === id) void releaseTicket();
     else if (queueTicket === id) queueTicket = '';
   }

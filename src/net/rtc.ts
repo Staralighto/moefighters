@@ -206,15 +206,10 @@ function waitIce(pc: RTCPeerConnection, signal?: AbortSignal, hosts: readonly st
     if (signal?.aborted) { onAbort(); return; }
     signal?.addEventListener('abort', onAbort);
     arm();
-    // ponytail: qq/miwifi STUN never reaches complete. Ship 1s after the last candidate so the
-    // guest is not stuck checking for 5s before an answer exists. No candidate at 5s is not done.
-    // Two TURN hosts: a fast server that emits two relay IPs must not finish this early, or the
-    // other server's relay never enters the SDP. Hard ceiling 20s — upgrade path is a STUN server
-    // that answers.
+    // Some STUN servers never finish gathering. Allow the direct-only shortcut when there
+    // are usable candidates, but give configured TURN servers the full window to answer.
     early = window.setTimeout(() => {
-      if (!has()) return;
-      if (need.length > 1 && (got.size > 0 || addresses() > 0) && !covered() && pc.iceGatheringState !== 'complete') return;
-      finish();
+      if (has() && covered()) finish();
     }, 5000);
     hard = window.setTimeout(() => finish(), 20000);
   });

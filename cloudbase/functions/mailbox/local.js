@@ -266,13 +266,22 @@ async function check() {
     rows.set('expired-pair', { data: { expireAt: simNow - 1, status: 'gone' } });
     table('rooms').set('expired-room', { data: { expireAt: simNow - 1, joined: true } });
     const first = await post({ op: 'queue', ticket: 'live1111', build: 9, hash: 'dead', guestAuth: true });
-    const second = await post({ op: 'queue', ticket: 'live2222', build: 9, hash: 'dead', guestAuth: true });
+    const guestTicket = { op: 'queue', ticket: 'live2222', build: 9, hash: 'dead', guestAuth: true };
+    const [second, guestRetry] = await Promise.all([post(guestTicket), post(guestTicket)]);
     const host = await post({ op: 'queue', ticket: 'live1111', build: 9, hash: 'dead', guestAuth: true });
+    const hostRetry = await post({ op: 'queue', ticket: 'live1111', build: 9, hash: 'dead', guestAuth: true });
     const other = await post({ op: 'queue', ticket: 'live3333', build: 9, hash: 'else' });
     const gone = [...Array(10).keys()].filter(i => !rows.has('old' + i + 'xxxx')).length;
     if (first.wait !== true || first.otherWaiting !== false) throw new Error('first ticket should wait alone after expired rows are swept');
     if (second.role !== 'guest' || typeof second.code !== 'string') throw new Error('second ticket should pair');
     if (host.role !== 'host' || host.code !== second.code || typeof host.key !== 'string') throw new Error('first ticket should become host with key');
+    const joinedRooms = [...table('rooms').values()].filter(row => row.data.joined);
+    if (guestRetry.role !== 'guest' || guestRetry.code !== second.code || guestRetry.key || joinedRooms.length !== 1) {
+      throw new Error('a concurrent guest retry must return the original room with no host key or extra room');
+    }
+    if (hostRetry.role !== 'host' || hostRetry.code !== host.code || hostRetry.key !== host.key) {
+      throw new Error('a lost host response must be recoverable using the same ticket');
+    }
     if (rows.has('expired-pair') || table('rooms').has('expired-room')) throw new Error('new matches must clear abandoned matched rooms and unread tickets');
     const matchedTake = await rawPost({ op: 'take', code: second.code, guestKey: 'live2222' });
     if (matchedTake.status !== 200 || !matchedTake.body.wait) throw new Error('the matched guest can use its original ticket');
@@ -287,7 +296,7 @@ async function check() {
       rawPost({ op: 'queue', ticket: 'flood_' + String(i).padStart(4, '0'), build: 100 + i, hash: 'h' + i })));
     const admitted = flood.filter(r => r.status === 200 && r.body.wait === true && r.body.otherWaiting === true);
     const denied = flood.filter(r => r.status === 429 && r.body.error === 'busy');
-    if (admitted.length !== 19 || denied.length !== 5 || rows.size !== 20) {
+    if (admitted.length !== 19 || denied.length !== 5 || [...rows.values()].filter(row => row.data.status === 'wait').length !== 20) {
       throw new Error('24 concurrent requests with 19 free slots must admit 19 and reject 5');
     }
     const overflowQueue = await rawPost({ op: 'queue', ticket: 'flood_over', build: 999, hash: 'over' });
@@ -637,98 +646,39 @@ async function check() {
       throw new Error('changed egress must record the new sample');
     }
 
-    // Singapore coturn is prepended only when configured, and its username stays out of /revoke.
-    const sgSecret = 'sg-test-secret-0123456789abcdef01';
-    process.env.SG_TURN_HOST = '203.0.113.10';
-    process.env.SG_TURN_SECRET = sgSecret;
-    const sgEarly = await post({ op: 'open' });
-    const sgDenied = await rawPost({ op: 'turn', code: sgEarly.code, key: sgEarly.key }, {}, '198.51.100.120');
-    if (sgDenied.status !== 403 || (sgDenied.body.iceServers || []).length !== 0) {
-      throw new Error('Singapore TURN must stay behind the joined-room gate');
-    }
-    const sgRoom = await post({ op: 'open' });
-    await post({ op: 'take', code: sgRoom.code, guestKey });
-    const beforeSg = cfMintCalls;
-    const sgTurn = await rawPost({ op: 'turn', code: sgRoom.code, key: sgRoom.key }, {}, '198.51.100.120');
-    const expiry = Math.floor(simNow / 1000) + 600;
-    const sgUser = expiry + ':room-' + sgRoom.code;
-    const sgPass = crypto.createHmac('sha1', sgSecret).update(sgUser).digest('base64');
-    const sgFirst = sgTurn.body.iceServers[0];
-    if (sgTurn.status !== 200 || cfMintCalls !== beforeSg + 1 || !sgFirst || sgFirst.username !== sgUser || sgFirst.credential !== sgPass) {
-      throw new Error('configured Singapore TURN must be minted locally and placed first');
-    }
-    if (!sgFirst.urls.includes('turn:203.0.113.10:3478?transport=udp') || !sgFirst.urls.includes('turn:203.0.113.10:3478?transport=tcp')) {
-      throw new Error('Singapore TURN must offer UDP and TCP on 3478');
-    }
-    const sgUsers = (table('rooms').get('_turn_quota').data.activeUsers || []).map(x => x.u);
-    if (sgUsers.includes(sgUser)) throw new Error('Singapore username must not be queued for Cloudflare revoke');
-    await post({ op: 'offer', code: sgRoom.code, key: sgRoom.key, sdp: validSdp });
-    const sgGuest = await rawPost({ op: 'turn', code: sgRoom.code, guestKey }, {}, '198.51.100.121');
-    if (sgGuest.body.iceServers.length !== sgTurn.body.iceServers.length || cfMintCalls !== beforeSg + 1) {
-      throw new Error('guest must reuse the cached list including Singapore');
-    }
-    if (sgGuest.body.iceServers[0].credential !== sgPass) {
-      throw new Error('guest must reuse the cached Singapore credential');
-    }
-
-    const quotaRowSg = table('rooms').get('_turn_quota');
-    const prevTripDay = quotaRowSg.data.trippedDay;
-    quotaRowSg.data.trippedDay = new Date(simNow).toISOString().slice(0, 10);
-    const held = await rawPost({ op: 'turn', code: sgRoom.code, key: sgRoom.key }, {}, '198.51.100.120');
-    quotaRowSg.data.trippedDay = prevTripDay;
-    if (held.status !== 200 || held.body.iceServers.length !== 0 || cfMintCalls !== beforeSg + 1) {
-      throw new Error('a tripped breaker must not return cached Singapore credentials');
-    }
-    simNow += 61 * 1000;
-
-    failGraphql = true;
-    const probeRoom = await post({ op: 'open' });
-    await post({ op: 'take', code: probeRoom.code, guestKey });
-    const beforeProbe = cfMintCalls;
-    const probeTurn = await rawPost({ op: 'turn', code: probeRoom.code, key: probeRoom.key }, {}, '198.51.100.140');
-    failGraphql = false;
-    if (probeTurn.body.iceServers.length !== 0 || cfMintCalls !== beforeProbe) {
-      throw new Error('graphql blip must not mint Singapore TURN either');
+    const oldConfig = {
+      urls: ['turn:203.0.113.10:3478?transport=udp'],
+      username: Math.floor(simNow / 1000) + 600 + ':room-TEST',
+      credential: 'retired-test-credential',
+    };
+    const beforeLegacy = cfMintCalls;
+    const legacyRoom = await openAndJoin('198.51.100.120');
+    const newTurn = await rawPost({ op: 'turn', ...legacyRoom }, {}, '198.51.100.120');
+    if (!newTurn.body.iceServers.length || cfMintCalls !== beforeLegacy + 1) throw new Error('Cloudflare TURN must still mint');
+    table('rooms').get(legacyRoom.code).data.iceServers.unshift(oldConfig);
+    await post({ op: 'offer', ...legacyRoom, sdp: validSdp });
+    const legacyGuestTurn = await rawPost({ op: 'turn', code: legacyRoom.code, guestKey }, {}, '198.51.100.121');
+    if (JSON.stringify(legacyGuestTurn.body.iceServers) !== JSON.stringify(newTurn.body.iceServers) || cfMintCalls !== beforeLegacy + 1) {
+      throw new Error('an existing room must keep its Cloudflare credential and discard the retired relay');
     }
 
     failMint = true;
-    const downRoom = await post({ op: 'open' });
-    await post({ op: 'take', code: downRoom.code, guestKey });
+    const downRoom = await openAndJoin('198.51.100.130');
+    table('rooms').get(downRoom.code).data.iceServers = [oldConfig];
     const beforeDown = cfMintCalls;
-    const downTurn = await rawPost({ op: 'turn', code: downRoom.code, key: downRoom.key }, {}, '198.51.100.130');
+    const downTurn = await rawPost({ op: 'turn', ...downRoom }, {}, '198.51.100.130');
     failMint = false;
-    const downUser = Math.floor(simNow / 1000) + 600 + ':room-' + downRoom.code;
-    const downPass = crypto.createHmac('sha1', sgSecret).update(downUser).digest('base64');
-    const downFirst = downTurn.body.iceServers[0];
-    if (downTurn.status !== 200 || cfMintCalls !== beforeDown + 1 || downTurn.body.iceServers.length !== 1 || !downFirst || downFirst.username !== downUser || downFirst.credential !== downPass) {
-      throw new Error('Cloudflare mint failure must still return the self-hosted TURN');
-    }
-    await post({ op: 'offer', code: downRoom.code, key: downRoom.key, sdp: validSdp });
-    const downGuest = await rawPost({ op: 'turn', code: downRoom.code, guestKey }, {}, '198.51.100.131');
-    if (downGuest.body.iceServers.length !== 1 || cfMintCalls !== beforeDown + 1) {
-      throw new Error('guest must reuse the self-hosted TURN cached after a Cloudflare failure');
-    }
-
-    process.env.SG_TURN_HOST = '203.0.113.10:3478';
-    const badRoom = await post({ op: 'open' });
-    await post({ op: 'take', code: badRoom.code, guestKey });
-    const badTurn = await rawPost({ op: 'turn', code: badRoom.code, key: badRoom.key }, {}, '198.51.100.132');
-    const badUrls = (badTurn.body.iceServers || []).flatMap(s => s.urls || []);
-    if (badTurn.body.iceServers.length === 0 || badUrls.some(u => String(u).includes('203.0.113.10:3478:3478') || String(u).includes('@'))) {
-      throw new Error('a TURN host with a port must not be written into the credential URL');
-    }
-    process.env.SG_TURN_HOST = '203.0.113.10';
-
-    process.env.SG_TURN_SECRET = 'short-secret';
-    const weakRoom = await post({ op: 'open' });
-    await post({ op: 'take', code: weakRoom.code, guestKey });
-    const weakTurn = await rawPost({ op: 'turn', code: weakRoom.code, key: weakRoom.key }, {}, '198.51.100.133');
-    const weakUsers = (weakTurn.body.iceServers || []).map(s => s.username).filter(Boolean);
-    if (weakTurn.body.iceServers.length === 0 || weakUsers.some(u => String(u).includes(':room-'))) {
-      throw new Error('a short self-hosted TURN secret must not mint a forgeable credential');
+    if (downTurn.status !== 200 || cfMintCalls !== beforeDown + 1 || downTurn.body.iceServers.length !== 0) {
+      throw new Error('a failed Cloudflare mint must leave the client free to use its default STUN servers');
     }
 
     simNow += 86400000;
+    const day = new Date(simNow).toISOString().slice(0, 10);
+    const legacyBucket = crypto.createHash('sha256').update('unknown:' + day).digest('hex').slice(0, 12);
+    const quota = table('rooms').get('_turn_quota').data;
+    const countBefore = (Number(process.env.TURN_DAILY_MAX) || 200) - 2;
+    const legacyUsage = Number(process.env.TURN_IP_DAILY_MAX) || 20;
+    Object.assign(quota, { day, count: countBefore, ips: { [legacyBucket]: { c: legacyUsage, t: simNow } } });
     const untrusted1 = await openAndJoin(null);
     const untrusted2 = await openAndJoin(null);
     const minted = await rawPost({ op: 'turn', ...untrusted1 }, {
@@ -737,14 +687,19 @@ async function check() {
     const spoofed = await rawPost({ op: 'turn', ...untrusted2 }, {
       'x-real-ip': '198.51.100.51', 'x-forwarded-for': '198.51.100.51', 'x-client-ip': '198.51.100.51',
     }, null);
-    if (!minted.body.iceServers.length || spoofed.body.iceServers.length) {
-      throw new Error('unverified IP headers must not split the shared cooldown bucket');
+    const buckets = table('rooms').get('_turn_quota').data.ips;
+    if (!minted.body.iceServers.length || !spoofed.body.iceServers.length || Object.keys(buckets).length !== 1 || buckets[legacyBucket]?.c !== legacyUsage) {
+      throw new Error('different Web SCF rooms must mint without sharing a per-IP bucket or trusting forwarded headers');
+    }
+    const untrusted3 = await openAndJoin(null);
+    const beforeCap = cfMintCalls;
+    const cappedTurn = await rawPost({ op: 'turn', ...untrusted3 }, { 'x-forwarded-for': '198.51.100.52' }, null);
+    if (cappedTurn.body.iceServers.length || cfMintCalls !== beforeCap) {
+      throw new Error('Web SCF mints must still consume and respect the global daily cap');
     }
     console.log('mailbox HTTP body, pairing & all 8 security valve attack simulations ok');
   } finally {
     https.request = origHttpsRequest;
-    delete process.env.SG_TURN_HOST;
-    delete process.env.SG_TURN_SECRET;
   }
 }
 
