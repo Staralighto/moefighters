@@ -323,6 +323,10 @@ export class Renderer {
     };
     for (const f of g.fighters) {
       if (violetHidden(f)) continue;
+      // 卡牌模式：「远」的敌人站后排，影子跟着身体一起抬高、缩小。
+      const dep = g.card?.depth(f);
+      if (dep) { c.save(); c.translate(f.x, FLOOR - dep.lift); c.scale(dep.k, dep.k); c.translate(-f.x, -FLOOR); }
+      try {
       if (f.mob) {
         const air = Math.max(0, FLOOR - f.y);
         const k = Math.max(.35, 1 - air / 260) * (.9 + f.mob.depth * .16) * (f.mob.elite ? 1.6 : 1);
@@ -344,6 +348,7 @@ export class Renderer {
       c.beginPath();
       c.ellipse(f.x + pull * .5 * bodyScale, FLOOR - 7, Math.max(0, (deep ? 60 : 50) - (FLOOR - f.y) * .09 - hv * .35 + Math.abs(pull) * .6) * bodyScale, (deep ? 12 : 9) * bodyScale, 0, 0, Math.PI * 2);
       c.fill();
+      } finally { if (dep) c.restore(); }
     }
     // 悬浮: her own look under her feet (a light pool on the floor, a few motes), behind every body.
     for (const f of g.fighters) {
@@ -361,6 +366,7 @@ export class Renderer {
     for (const e of g.effects) if (SCREEN_BACK.has(e.type)) drawEffect(c, e, this.images);
     // 康乃馨盛开之日 / 请成为主角吧♡: the coffin stands behind her and the spotlight falls behind the body it lights.
     for (const e of g.effects) if (BACK_FX.has(e.type)) zoomAbout(c, bodyScale, e.x, e.y, () => fx(e));
+    if (g.card) g.card.drawBackFx(c, this.images);
 
     const lite = isLiteFx();
     // 人和挂在身上的特效绕脚放大。命中、弹道、粒子绕各自的落点放大，战场贴图不动。
@@ -397,13 +403,18 @@ export class Renderer {
     // 音浪无双：杂兵按纵深先画（主角永远压在人群上面），飞出去的残骸夹在杂兵和角色之间。
     const order = [...g.fighters].sort((a, b) => Number(!a.mob) - Number(!b.mob) || (a.mob && b.mob ? a.mob.depth - b.mob.depth : 0) || Number(a.hp > 0) - Number(b.hp > 0) || a.y - b.y);
     let debrisDrawn = !(g.mode === 'musou' && g.musou);
-    const teamRim = teamGlowOn(g);
+    // 卡牌模式：援护队友登场时不套队伍描边（阵营一眼就能看出来）。
+    const teamRim = g.mode !== 'card' && teamGlowOn(g);
     for (const f of order) {
       // 哭泣的紫罗兰: between the vanish and the reappear she does not exist on screen.
       if (violetHidden(f)) continue;
       // 音浪无双 Q版杂兵：跳过 SpriteView / hardRim，直接从 128×128 预烘焙图集 drawImage。
+      // 卡牌模式：后排（远）的敌人抬高、缩小（只是画面，判定还在地面上）。
+      const dep = g.card?.depth(f);
       if (f.mob) {
+        if (dep) { c.save(); c.translate(f.x, FLOOR - dep.lift); c.scale(dep.k, dep.k); c.translate(-f.x, -FLOOR); }
         this.drawMusouMob(c, f, g.age, bodyScale, visible);
+        if (dep) c.restore();
         continue;
       }
       if (!debrisDrawn) { debrisDrawn = true; this.drawMusouDebris(c, g.musou!.debris, bodyScale, visible); this.drawMusouCharges(c, g, bodyScale); }
@@ -424,7 +435,8 @@ export class Renderer {
         && !(apparatusVeil && !otherVeil && f.attack !== null && f.attack.index >= 2);
       const alpha = (f.hp <= 0 ? .3 : f.apparatus ? 1 : f.basic ? .55 : f.echo ? .45 : 1) * (veiled ? .4 : 1);
       const footY = f.hp <= 0 ? FLOOR : f.y;
-      zoomAbout(c, bodyScale, f.x, footY, () => {
+      if (dep) { c.save(); c.translate(0, -dep.lift); }
+      zoomAbout(c, bodyScale * (dep?.k ?? 1), f.x, footY, () => {
         if (f.attack?.skill.fx === 'wheel') drawWheel(c, f, this.images);
         // 异常 that change the body (冻住's ice sculpture): its outline takes the rim's place, then washes of the
         // sprite's own silhouette and a light band clipped to it. All of it is the view's cached tint / rim.
@@ -580,6 +592,7 @@ export class Renderer {
           c.fillRect(bx, by, Math.max(0, bw * (f.hp / f.data.hp)), 3);
         }
       });
+      if (dep) c.restore();
     }
     // 彩虹色: the near bokeh floats in front of the body.
     for (const e of g.effects) {
@@ -600,6 +613,7 @@ export class Renderer {
     // Screen-space effects: the petal rain, the floor-to-sky pillar and the encore crowd must not grow with the body.
     for (const e of g.effects) if (e.type === 'petal-rain' || e.type === 'apparatus' || SCREEN_FRONT.has(e.type)) drawEffect(c, e, this.images);
     for (const e of g.effects) if (e.type === 'moonlight') drawMoonlight(c, e, 'front');
+    if (g.card) g.card.drawFrontFx(c, this.images);
     if (g.musou && visible) drawMusouFront(c, g, g.musou, visible);
     drawParticles(c, g.particles, bodyScale);
     drawTexts(c, g.texts, bodyScale);
@@ -613,7 +627,8 @@ export class Renderer {
       c.fillText('训练模式 · 无限能量 · 停手后对手恢复', ui.w / 2, ui.h - 20);
     }
     // After the shake and the super zoom, so the line stays under the portraits instead of sliding into them.
-    drawCombo(c, g, this.comboBaseline(), ui.w);
+    // 卡牌模式不显示引擎的连击数（连段与伤害都由卡牌结算）。
+    if (g.mode !== 'card') drawCombo(c, g, this.comboBaseline(), ui.w);
     if (g.mode === 'musou' && g.musou) {
       drawHurtEdge(c, g.musou, g.fighters[0], ui.w, ui.h);
       drawMusouUi(c, g.musou, this.musouCam.view, ui.w, ui.h, g);

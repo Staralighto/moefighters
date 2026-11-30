@@ -132,9 +132,7 @@ export interface MoveScript {
   hue?: (g: FightGame) => number;
 }
 
-/** A colour the movelist row and the touch key of a move wear right now, keyed by fx, so a move whose next cast
- *  changes (双调怪笑's odd / even laugh) can say which one is next without words. Undefined leaves the key plain. */
-export const SLOT_TINTS: Record<string, (f: Fighter) => string | undefined> = {};
+export { SLOT_TINTS } from './fighter.ts';
 
 /** Called at the end of every successful cast (FightGame.attack), with the slot and the skill it resolved to.
  *  A character module pushes one here when a move of hers has to see someone else start a move (不用说我也懂). */

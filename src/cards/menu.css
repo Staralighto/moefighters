@@ -1,0 +1,399 @@
+.cm-radio-menu {
+  --radio-gutter: clamp(26px, 5vw, 100px);
+  --radio-top: clamp(96px, max(16vh, 11.5vw), 172px);
+  --radio-bottom: clamp(18px, 6vh, 64px);
+  --radio-rule: color-mix(in srgb, var(--white) 28%, transparent);
+  --radio-dim: color-mix(in srgb, var(--white) 66%, var(--ink));
+  --radio-darker: color-mix(in srgb, var(--violet) 25%, var(--void));
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--white);
+  background: var(--void);
+}
+.cm-radio-menu[hidden] { display: none; }
+.cm-radio-menu::before, .cm-radio-menu::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cm-radio-menu::before {
+  z-index: -1;
+  background: linear-gradient(146deg, var(--violet), var(--radio-darker) 46%, var(--violet));
+  clip-path: polygon(0 0, 70% 0, 17% 27%, 0 32%, 0 96%, 100% 78%, 100% 100%, 0 100%);
+}
+.cm-radio-menu::after {
+  z-index: 2;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--white) 5%, transparent) 2px 3px);
+}
+.cm-radio-head { left: max(22px, env(safe-area-inset-left, 0px)); }
+.cm-radio-head .pk-title {
+  padding: .52em .9em .62em .6em;
+  font-size: clamp(28px, 4vw, 60px);
+  box-shadow: inset 0 -.09em var(--violet);
+}
+.cm .cm-radio-head .pk-title h1 { font-size: inherit; }
+.cm-radio-content {
+  position: absolute;
+  inset: var(--radio-top) max(var(--radio-gutter), env(safe-area-inset-right, 0px))
+    max(var(--radio-bottom), env(safe-area-inset-bottom, 0px))
+    max(var(--radio-gutter), env(safe-area-inset-left, 0px));
+  display: grid;
+  gap: clamp(20px, 4vw, 78px);
+}
+
+/* 主题海报 */
+.cm-radio-poster {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--violet);
+  clip-path: polygon(0 0, 76% 0, 68% 31%, 64% 28%, 52% 91%, 78% 74%, 58% 100%, 0 100%);
+}
+.cm-radio-tower {
+  position: absolute;
+  inset: 0 31% 0 0;
+  background: var(--radio-darker) url('/cards/radio-tower.webp') center / cover no-repeat;
+  clip-path: polygon(0 0, 100% 0, 76% 91%, 86% 94%, 77% 100%, 0 100%);
+}
+.cm-radio-lockup {
+  position: absolute;
+  left: max(4.8vw, env(safe-area-inset-left, 0px));
+  top: 25%;
+  transform: rotate(-7deg);
+  transform-origin: 0 50%;
+  text-shadow: .035em .045em 0 var(--void);
+}
+.cm-radio-lockup > span {
+  display: block;
+  font: 900 oblique clamp(52px, min(9vw, 18vh), 208px)/.81 "MF Poster", sans-serif;
+  letter-spacing: -.075em;
+}
+.cm-radio-lockup h1 {
+  margin: .17em 0 0;
+  width: max-content;
+  padding: .15em .48em .15em 0;
+  border-bottom: .08em solid var(--amber);
+  font: 900 oblique clamp(25px, min(4.8vw, 8vh), 94px)/1 "MF Poster", sans-serif;
+}
+.cm-radio-frequency {
+  position: absolute;
+  bottom: max(5%, env(safe-area-inset-bottom, 0px));
+  left: max(var(--radio-gutter), env(safe-area-inset-left, 0px));
+  width: min(32%, 520px);
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 12px;
+  font: 800 clamp(10px, 1.4vw, 22px)/1 "MF Num", monospace;
+}
+.cm-radio-frequency b {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 7px;
+  border-bottom: 1px solid var(--white);
+  background: repeating-linear-gradient(90deg, var(--white) 0 1px, transparent 1px 4%);
+}
+.cm-radio-frequency b::after {
+  content: "";
+  position: absolute;
+  left: 56%;
+  top: -6px;
+  width: 3px;
+  height: 17px;
+  background: var(--amber);
+}
+.cm-radio-nav {
+  position: absolute;
+  top: 50%;
+  right: max(4.9%, env(safe-area-inset-right, 0px));
+  width: min(36%, 680px);
+  transform: translateY(-48%) rotate(-4deg);
+  display: grid;
+  gap: clamp(9px, 1.65vh, 22px);
+}
+.cm .cm-radio-menu .rm-action-btn { font: 900 oblique 15px/1 "MF Poster", sans-serif; }
+.cm .cm-radio-nav .rm-action-btn {
+  --q1: polygon(5% 2%, 100% 0, 95% 98%, 0 100%);
+  height: clamp(44px, 9vh, 98px);
+  padding: 0 clamp(18px, 3.2vw, 64px);
+  font-size: clamp(17px, 2.55vw, 49px);
+  letter-spacing: .015em;
+}
+.cm-radio-nav .rm-action-btn > span {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+.cm-radio-nav .rm-action-btn > span b {
+  display: inline-flex;
+  align-items: center;
+  color: var(--amber);
+  font-family: "MF Num", monospace;
+}
+.cm-radio-nav .rm-action-btn:hover > span b { color: var(--ink); }
+.cm-radio-nav .rm-action-btn svg { width: .82em; height: .82em; flex: none; }
+.cm-radio-nav .rm-action-btn.ghost { background: var(--violet); }
+.cm-radio-nav .rm-action-btn.ghost:hover { background: var(--white); }
+.cm .cm-radio-nav .cm-radio-start {
+  height: clamp(66px, 15vh, 165px);
+  font-size: clamp(27px, 4.25vw, 82px);
+  color: var(--white);
+  text-shadow: .035em .045em 0 var(--ink);
+}
+.cm-radio-resume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(6px, 1vw, 16px);
+  padding: 6px 4%;
+  color: var(--white);
+  background: var(--radio-darker);
+}
+.cm-radio-resume img { width: clamp(26px, 5vh, 48px); aspect-ratio: 1; object-fit: cover; }
+.cm-radio-resume div { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1em .65em; }
+.cm-radio-resume div b { font: 900 clamp(13px, 1.45vw, 26px)/1.2 "MF Poster", sans-serif; }
+.cm-radio-resume div span, .cm-radio-discard, .cm-radio-save-note { font-size: clamp(11px, 1.08vw, 16px); }
+.cm-radio-resume div span { color: var(--radio-dim); }
+.cm-radio-nav .cm-radio-discard { border: 0; padding: 6px 2px; background: none; color: var(--radio-dim); text-decoration: underline; }
+.cm-radio-nav .cm-radio-discard:hover { color: var(--white); }
+.cm-radio-save-note { margin: 0; padding: 6px; background: var(--void); color: var(--amber); }
+.cm-radio-confirm {
+  margin: auto;
+  max-width: min(90vw, 420px);
+  border: 1.5px solid var(--wire);
+  padding: 24px;
+  background: var(--void);
+  color: var(--white);
+}
+.cm-radio-confirm::backdrop { background: color-mix(in srgb, var(--void) 78%, transparent); }
+.cm-radio-confirm h2 { margin: 0; font: 900 24px/1.2 "MF Poster", sans-serif; }
+.cm-radio-confirm > div { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* 难度调频 */
+.cm-radio-tuning { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; }
+.cm-radio-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(5px, .8vw, 14px);
+  transform: rotate(-2deg);
+}
+.cm-radio-menu .cm-radio-tier {
+  --strip: var(--violet);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  height: clamp(60px, 22vh, 255px);
+  gap: .08em;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--q1);
+  background: var(--strip);
+  color: var(--white);
+  font: 900 oblique clamp(25px, min(5.2vw, 9vh), 96px)/.9 "MF Num", monospace;
+  letter-spacing: -.09em;
+}
+.cm-radio-tier::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: clamp(2px, .35vw, 6px);
+  clip-path: inherit;
+  background:
+    radial-gradient(circle at center, var(--radio-darker) 0 1px, transparent 2px) bottom right / 7px 7px,
+    var(--void);
+}
+.cm-radio-menu .cm-radio-tier.locked { color: var(--radio-dim); }
+.cm-radio-menu .cm-radio-tier[aria-pressed="true"] { --strip: var(--amber); color: var(--ink); }
+.cm-radio-tier[aria-pressed="true"]::before { background: var(--amber); }
+.cm-radio-menu .cm-radio-tier.locked[aria-pressed="true"] { color: var(--white); }
+.cm-radio-tier.locked[aria-pressed="true"]::before { background: var(--radio-darker); }
+.cm-radio-menu .cm-radio-tier:focus-visible, .cm-radio-menu .cm-radio-tier:hover { --strip: var(--white); }
+.cm-radio-tier svg { width: .38em; height: .38em; }
+.cm-radio-difficulty-detail { display: grid; justify-items: center; min-width: 0; }
+.cm-radio-dial {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  width: min(100%, max(145px, calc(100vh - var(--radio-top) - var(--radio-bottom) - 38px)), 540px);
+  aspect-ratio: 1;
+  color: var(--white);
+  text-align: center;
+}
+.cm-radio-dial-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(4px 6px 0 var(--void));
+}
+.cm-radio-dial-index {
+  position: absolute;
+  inset: 23% 0 auto;
+  font: 900 oblique clamp(40px, min(9.7vw, 16vh), 151px)/.9 "MF Num", monospace;
+  font-size: clamp(40px, min(9.7vw, 16vh), 151px); font-size: 29cqw;
+  letter-spacing: -.07em;
+  padding-inline-end: .07em;
+  text-shadow: .045em .055em var(--void);
+}
+.cm-radio-dial p { position: absolute; margin: 0; }
+.cm-radio-dial-bonus {
+  inset: 51.5% 15% auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: .3em;
+  padding: .37em 0 .4em;
+  border-block: max(1px, .045em) solid var(--amber);
+  font: 900 oblique clamp(13px, min(2.5vw, 4vh), 38px)/1 "MF Poster", sans-serif;
+  font-size: clamp(13px, min(2.5vw, 4vh), 38px); font-size: 7.5cqw;
+  white-space: nowrap;
+}
+.cm-radio-dial-bonus strong { color: var(--amber); font: 900 oblique 1.22em/.9 "MF Num", monospace; }
+.cm-radio-dial-extra {
+  inset: 70.3% 0 auto;
+  color: var(--radio-dim);
+  font-size: clamp(10px, 1vw, 16px); font-size: max(10px, 3.1cqw);
+  line-height: 1.2;
+}
+.cm-radio-dial-extra span { padding-inline-start: .35em; }
+.cm-radio-unlock {
+  inset: 77% 15% auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  font: 900 oblique clamp(11px, min(1.55vw, 3vh), 27px)/1.2 "MF Poster", sans-serif;
+  font-size: clamp(11px, min(1.55vw, 3vh), 27px); font-size: max(11px, 4.8cqw);
+  white-space: nowrap;
+}
+.cm-radio-unlock::before, .cm-radio-unlock::after {
+  content: "";
+  width: 1em;
+  height: 2px;
+  flex: 0 1 1em;
+  background: var(--amber);
+}
+.cm .cm-radio-difficulty-detail .rm-action-btn {
+  z-index: 1;
+  width: 88%;
+  margin-top: max(-16px, -2vh);
+  height: clamp(44px, 7vh, 70px);
+  font-size: clamp(16px, 1.7vw, 27px);
+  color: var(--white);
+  text-shadow: .04em .06em var(--ink);
+}
+
+/* 藏品索引 */
+.cm-radio-catalog { grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); }
+.cm-radio-collection { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.cm-radio-count {
+  display: flex;
+  align-items: baseline;
+  gap: .45em;
+  margin: 0 0 .7em;
+  padding: 0 0 .45em;
+  border-bottom: 1px solid var(--radio-rule);
+  font: 900 clamp(15px, 1.65vw, 29px)/1.2 "MF Poster", sans-serif;
+}
+.cm-radio-count strong { color: var(--amber); font-family: "MF Num", monospace; }
+.cm-radio-grid-scroll { min-height: 0; overflow: auto; padding: 3px 8px 6px 3px; }
+.cm-radio-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(4px, .5vw, 10px); }
+.cm-radio-menu .cm-radio-slot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 12%;
+  border: 1px solid var(--radio-rule);
+  border-radius: 0;
+  background: linear-gradient(135deg, var(--radio-darker), var(--void));
+  color: var(--radio-dim);
+  font: 900 oblique clamp(18px, min(3vw, 6vh), 52px)/1 "MF Poster", sans-serif;
+}
+.cm-radio-slot img { width: 100%; height: 100%; max-height: 88px; object-fit: contain; }
+.cm-radio-menu .cm-radio-slot[aria-pressed="true"] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); color: var(--amber); }
+.cm-radio-preview { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 7px; }
+.cm-radio-preview .cm-rcard-card {
+  --r: 0deg;
+  --ty: 0px;
+  width: min(100%, 304px);
+  height: min(100%, 445px);
+  min-height: 0;
+}
+.cm-radio-preview .cm-rcard-card .rc-face { padding: clamp(9px, 1.3vw, 20px); }
+.cm-radio-preview .cm-rcard-card .rc-art { flex: 1; height: auto; min-height: 24%; overflow: hidden; }
+.cm-radio-preview .cm-rcard-card .rc-art img { width: 60%; height: 77%; max-height: 168px; }
+.cm-radio-preview .cm-rcard-card .rc-body {
+  flex: 0 1 auto;
+  gap: .45em;
+  padding: .6em .7em;
+  clip-path: var(--q3);
+  background: var(--paper);
+}
+.cm-radio-preview .cm-rcard-card .rc-name { color: var(--ink); font-size: clamp(16px, 2vw, 27px); }
+.cm-radio-preview .cm-rcard-card .rc-desc { color: var(--ink); font-size: clamp(12px, 1.12vw, 16px); }
+.cm-radio-missing {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: min(100%, 304px);
+  height: min(100%, 445px);
+  padding: 12px;
+  border: 1px solid var(--radio-rule);
+  box-shadow: 6px 6px var(--violet);
+  background: radial-gradient(ellipse at 50% 32%, var(--radio-darker), var(--void) 72%);
+  transform: rotate(2deg);
+  text-align: center;
+}
+.cm-radio-missing > span { color: var(--radio-dim); font: 900 oblique clamp(40px, 12vh, 132px)/1 "MF Poster", sans-serif; }
+.cm-radio-missing h2 { margin: .25em 0; font: 900 clamp(17px, 2.2vw, 34px)/1 "MF Poster", sans-serif; }
+.cm-radio-missing p { margin: .35em 0; color: var(--radio-dim); font-size: clamp(12px, 1.1vw, 16px); }
+
+.cm-radio-menu .rm-action-btn:focus-visible { box-shadow: inset 0 0 0 4px var(--amber); outline: 0; }
+.cm-radio-slot:focus-visible { outline: 2px solid var(--white); outline-offset: 1px; }
+.cm-sbar > .pk-back { flex: none; }
+.cm-sbar > .cm-sbar-left { margin-inline-end: auto; }
+.cm-load > .pk-back { position: absolute; top: max(11px, env(safe-area-inset-top, 0px)); left: max(18px, env(safe-area-inset-left, 0px)); }
+.cm-reward-loading { margin: auto; font: 700 13px/1 "MF Mono", monospace; letter-spacing: .2em; }
+
+@media (max-height: 500px) {
+  .cm-radio-menu { --radio-top: 71px; --radio-bottom: 15px; --radio-gutter: 25px; }
+  .cm-radio-head .pk-title { font-size: clamp(22px, 6.1vh, 32px); }
+  .cm-radio-content { gap: 24px; }
+  .cm-radio-nav { gap: 7px; right: max(5%, env(safe-area-inset-right, 0px)); width: 39%; }
+  .cm .cm-radio-nav .rm-action-btn { height: 44px; font-size: clamp(17px, 2.55vw, 24px); }
+  .cm .cm-radio-nav .cm-radio-start { height: 62px; font-size: clamp(26px, 4.25vw, 36px); }
+  .cm-radio-lockup { top: 28%; }
+  .cm-radio-tier-grid { gap: 5px; }
+  .cm .cm-radio-difficulty-detail .rm-action-btn { height: 40px; }
+  .cm-radio-menu .cm-radio-slot { aspect-ratio: 1.11; }
+  .cm-radio-preview .cm-rcard-card .rc-art::before { width: 80px; height: 80px; }
+  .cm-radio-preview .cm-rcard-card .rc-rule { margin: 3px 0 5px; }
+  .cm-sbar > .pk-back { width: 30px; height: 30px; }
+}
+@media (max-width: 620px) and (max-aspect-ratio: 1/1) {
+  .cm-radio-menu { --radio-top: 75px; --radio-bottom: 16px; --radio-gutter: 18px; }
+  .cm-radio-poster { bottom: 39%; clip-path: polygon(0 0, 100% 0, 100% 87%, 0 100%); }
+  .cm-radio-tower { right: 0; clip-path: none; }
+  .cm-radio-lockup > span { font-size: 16vw; }
+  .cm-radio-lockup h1 { font-size: 10vw; }
+  .cm-radio-frequency { bottom: 9%; width: 53%; }
+  .cm-radio-nav { top: 62%; left: 13%; width: 74%; transform: rotate(-3deg); }
+  .cm .cm-radio-nav .rm-action-btn { height: 43px; }
+  .cm .cm-radio-nav .cm-radio-start { height: 57px; }
+  .cm-radio-content { overflow: auto; grid-template-columns: minmax(0, 1fr); align-content: start; padding: 4px; }
+  .cm-radio-menu .cm-radio-tier { height: clamp(52px, 10vh, 88px); }
+  .cm-radio-catalog { grid-template-rows: auto minmax(215px, 1fr); }
+  .cm-radio-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .cm-radio-grid-scroll { max-height: 32vh; }
+  .cm-radio-preview .cm-rcard-card, .cm-radio-missing { height: min(100%, 300px); }
+}

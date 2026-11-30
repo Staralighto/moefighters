@@ -11,3 +11,9 @@ Changes: 由使用者提供的 AAC 源（约 196 kbps）重编码为 128 kbps AA
 Source: 项目使用者提供，随播放列表加入。本记录不另考证曲目出处。
 License: 词曲及录音权利归原权利方所有。本项目为非官方同人游戏，仅供非商业学习交流，不纳入本项目代码的授权范围。
 Changes: 按提供的 AAC 入库（约 129 kbps），曲名标签改为与文件名相同的中文。站点播放这份文件。Toy 包只在打 zip 时另压成 64 kbps，不改这里的音频。
+
+midnight-radio-menu.m4a
+midnight-radio-battle.m4a
+Source: 项目使用者生成并提供的《Midnight Radio》和《Acid-Jazz Combat Battle Remix》，分别用于午夜电台平时界面和战斗界面。
+Changes: 从原始 MP3 截取前 16 小节和前 8 小节，微调末尾至 AAC 帧边界并做短淡化。编码为 128 kbps AAC-LC，移除封面和原文件标签。
+平时曲从原始 MP3 重新导出，调整增益并限制峰值，将整曲响度对齐至约 −15.5 LUFS。循环长度沿用原版。

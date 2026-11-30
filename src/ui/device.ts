@@ -16,6 +16,12 @@ const fine = matchMedia('(hover: hover) and (pointer: fine)');
 // A real contact is stronger evidence than screen dimensions or a desktop-mode media query.
 let touchUsed = false;
 
+/** iPadOS 的桌面网站模式会报告 Mac 平台，但仍报告多点触控。 */
+export function isIPadDevice(): boolean {
+  const { platform, maxTouchPoints } = navigator;
+  return platform === 'iPad' || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
 function shortSide(): number {
   const side = Math.min(screen.width, screen.height);
   return Number.isFinite(side) && side > 0 ? side : 0;

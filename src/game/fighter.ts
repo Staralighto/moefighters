@@ -8,6 +8,9 @@ export type AnimState =
 
 export const ATTACK_STATES: AnimState[] = ['light', 'heavy', 'skill1', 'skill2', 'skill3', 'super'];
 
+/** A move's current HUD tint, keyed by its effect. Character scripts register dynamic tints. */
+export const SLOT_TINTS: Record<string, (f: Fighter) => string | undefined> = {};
+
 /** 音浪无双杂兵的轻量状态：仍是 Fighter（原版 75 人的技能脚本都能打到它），但 AI / 渲染 / 受击都走轻量分支。 */
 export interface MobState {
   kind: 'fan' | 'glow' | 'amp' | 'guard' | 'scalper';

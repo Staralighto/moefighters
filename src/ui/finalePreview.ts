@@ -6,7 +6,7 @@ import { loadInto, withLoadTimeout, type ImageCache } from '../assets/loader.ts'
 import { chunk } from '../assets/chunk.ts';
 import { PUBLIC_ROSTER } from '../data/characters.ts';
 import type { CharacterData } from '../data/types.ts';
-import { FINALE_TIME, finaleCues, type FightGame, type SfxKind } from '../game/game.ts';
+import type { FightGame, SfxKind } from '../game/game.ts';
 import { ITEM_BY_ID } from '../shop/catalog.ts';
 import { paintStageArt, stageArtUrl } from './framePreview.ts';
 import type { CardState } from './merch.ts';
@@ -45,7 +45,10 @@ export function playFinale(canvas: HTMLCanvasElement, box: HTMLElement, char: Ch
   preload();
   const art = stageArtUrl();
   const srcs = [spec.art, ...(spec.props ?? []), art].filter((s): s is string => !!s);
-  void withLoadTimeout(Promise.all([chunk(() => import('../render/finale.ts')), ...srcs.map(s => loadInto(images, s))])).then(([m]) => {
+  void withLoadTimeout(Promise.all([
+    chunk(() => import('../render/finale.ts')), chunk(() => import('../game/game.ts')),
+    ...srcs.map(s => loadInto(images, s)),
+  ])).then(([m, { FINALE_TIME, finaleCues }]) => {
     if (!live) return;
     m.prewarmFinale(spec);
     box.classList.remove('loading');

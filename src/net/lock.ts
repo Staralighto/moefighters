@@ -293,7 +293,8 @@ export class LockSession {
       this.check(msg.k);
       return;
     }
-    if (msg.t === 'R' && this.side === 1 && typeof msg.s === 'string' && typeof msg.k === 'number') {
+    if (msg.t === 'R' && this.side === 1 && typeof msg.s === 'string' && typeof msg.k === 'number' &&
+      Number.isSafeInteger(msg.k) && msg.k >= Math.max(0, this.tick - KEEP) && msg.k <= this.tick + KEEP) {
       this.restore(msg.k, msg.s);
       return;
     }
@@ -331,7 +332,10 @@ export class LockSession {
     try {
       const data = loadGame(this.g, this.rng, text);
       const pads = data.$pads as number[][] | undefined;
-      if (Array.isArray(pads)) pads.forEach((t, i) => { if (Array.isArray(t)) this.pads[i].taps = t.slice(); });
+      if (Array.isArray(pads)) this.pads.forEach((pad, i) => {
+        const t = readPad({ bits: 0, taps: pads[i] });
+        if (t) pad.taps = t.taps;
+      });
       this.tick = k;
       for (const key of [...this.myHash.keys()]) if (key >= k) this.myHash.delete(key);
       for (const key of [...this.theirHash.keys()]) if (key > k) this.theirHash.delete(key);

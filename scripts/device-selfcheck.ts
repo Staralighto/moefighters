@@ -7,7 +7,7 @@ export async function checkDevice(): Promise<void> {
   const changes: (() => void)[] = [];
   const win = new EventTarget();
   const display = { width: 1024, height: 768 };
-  const hardware = { maxTouchPoints: 5 };
+  const hardware = { platform: 'Linux armv8l', maxTouchPoints: 5 };
   const check = (ok: boolean, message: string) => { if (!ok) throw Error('FAIL: ' + message); };
   const install = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true });
   try {
@@ -24,6 +24,15 @@ export async function checkDevice(): Promise<void> {
       return q;
     });
     const device = await import('../src/ui/device.ts');
+    check(!device.isIPadDevice(), 'Android touch devices do not take the iPad fullscreen exception');
+    hardware.platform = 'iPad';
+    check(device.isIPadDevice(), 'iPad mobile browsing takes the fullscreen exception');
+    hardware.platform = 'MacIntel';
+    check(device.isIPadDevice(), 'iPad desktop browsing takes the fullscreen exception');
+    hardware.maxTouchPoints = 0;
+    check(!device.isIPadDevice(), 'an ordinary Mac does not take the iPad fullscreen exception');
+    hardware.platform = 'Linux armv8l';
+    hardware.maxTouchPoints = 5;
     const fine = [...queries.entries()].find(([query]) => query.includes('pointer: fine'))![1];
     fine.matches = true;
     device.applyTouchDevice();

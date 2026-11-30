@@ -4,13 +4,16 @@
 import { ROSTER_BY_ID } from '../data/characters.ts';
 import { STAGES } from '../data/stages.ts';
 import type { FightGame } from '../game/game.ts';
+import type { Sfx } from '../audio/sfx.ts';
+import { chunk } from '../assets/chunk.ts';
 import type { MatchSetup } from '../ui/select.ts';
 import { earn } from '../save/wallet.ts';
 import { toast } from '../ui/toast.ts';
 import { ALL_STAGES, HEROES, chapterOf, difficultyOf, stageById, storyFoes, type Goal, type StoryStage } from './chapters.ts';
 import { recordClear, starCount, storyProgress } from './progress.ts';
 import { idOf, loadScript, type Script } from './script.ts';
-import { chineseNo, closeTheatre, play } from './theatre.ts';
+type Theatre = typeof import('./theatre.ts');
+const loadTheatre = () => chunk(() => import('./theatre.ts'));
 
 /** 正在打的剧情关（战斗中、战后演出中）。null = 不在剧情里。 */
 export interface StoryFight { stage: StoryStage; script: Script; preview: boolean }
@@ -20,7 +23,7 @@ export const storyFight = (): StoryFight | null => current;
 const label = (s: StoryStage) => `${s.id}　${s.title}`;
 const copiesOf = (s: StoryStage) => s.copies ?? {};
 /** 开场大幕上的「第一章 · 第三幕」+ 关名；章末关落幕后的「第一章 梦幻泡影 · 完」。 */
-function cardsOf(s: StoryStage): { card: { kicker: string; title: string }; endCard?: { kicker: string; title: string } } {
+function cardsOf(s: StoryStage, chineseNo: Theatre['chineseNo']): { card: { kicker: string; title: string }; endCard?: { kicker: string; title: string } } {
   const ch = chapterOf(s.id);
   const no = ch ? `第${chineseNo(ch.no)}章` : '';
   const act = ch ? ch.stages.indexOf(s) + 1 : 0;
@@ -91,6 +94,7 @@ export interface StoryHooks {
   fight(setup: MatchSetup): Promise<void>;
   /** 回剧情地图并选中这一关。 */
   back(select: string): void;
+  sound: Sfx['story'];
 }
 let hooks: StoryHooks | null = null;
 export function bindStory(h: StoryHooks): void { hooks = h; }
@@ -103,32 +107,35 @@ export async function playStage(id: string, preview = false): Promise<void> {
   if (!s || !hooks || staging) return;
   // 演出期间再点「开演」（连点、地图和预览同时触发）不能再开一场：两场会抢同一个舞台。
   staging = true;
+  let theatre: Theatre | undefined;
   try {
-    const script = await loadScript(id);
+    const [script, player] = await Promise.all([loadScript(id), loadTheatre()]);
+    theatre = player;
+    player.setTheatreSound(hooks.sound);
     if (!script) { toast('这一关的剧本还没有导入'); return; }
     // 预览跳行：?story=3-01&at=27 从定稿第 27 行开演（之前的瞬间演完）；行号落在战后段就不打，直接演战后。
     const at = preview ? Number(new URLSearchParams(location.search).get('at')) || 0 : 0;
     const postFrom = script.post[0]?.ln;
     if (at && postFrom !== undefined && at >= postFrom) {
-      await play(script, script.post, { copies: copiesOf(s), warm: script.pre, idOf, label: label(s), at });
-      closeTheatre();
+      await player.play(script, script.post, { copies: copiesOf(s), warm: script.pre, idOf, label: label(s), at });
+      player.closeTheatre();
       hooks.back(nextOf(id));
       return;
     }
-    await play(script, script.pre, { copies: copiesOf(s), toBattle: !!s.battle, idOf, label: label(s), at, ...cardsOf(s) });
+    await player.play(script, script.pre, { copies: copiesOf(s), toBattle: !!s.battle, idOf, label: label(s), at, ...cardsOf(s, player.chineseNo) });
     if (!s.battle) {
       reward(s, 7, preview);
-      closeTheatre();
+      player.closeTheatre();
       hooks.back(nextOf(id));
       return;
     }
     current = { stage: s, script, preview };
-    closeTheatre();
+    player.closeTheatre();
   } catch (e) {
     // 剧本读坏、演出出错：收起舞台回地图，不把玩家卡在幕布里。
     console.error(e);
     current = null;
-    closeTheatre();
+    theatre?.closeTheatre();
     toast('这一关的演出出错了，已返回地图');
     hooks.back(id);
     return;
@@ -146,12 +153,14 @@ export async function afterWin(game: FightGame): Promise<void> {
   if (!run || !hooks) return;
   current = null;
   reward(run.stage, goalsOf(run.stage, game), run.preview);
+  let theatre: Theatre | undefined;
   try {
-    await play(run.script, run.script.post, { copies: copiesOf(run.stage), warm: run.script.pre, idOf, label: label(run.stage) });
+    theatre = await loadTheatre();
+    await theatre.play(run.script, run.script.post, { copies: copiesOf(run.stage), warm: run.script.pre, idOf, label: label(run.stage) });
   } catch (e) {
     console.error(e);
   } finally {
-    closeTheatre();
+    theatre?.closeTheatre();
     hooks.back(nextOf(run.stage.id));
   }
 }

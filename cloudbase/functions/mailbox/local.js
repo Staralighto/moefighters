@@ -112,7 +112,7 @@ require.cache['@cloudbase/node-sdk'] = { id: '@cloudbase/node-sdk', filename: '@
 const https = require('https');
 const { EventEmitter } = require('events');
 
-const { main } = require('./index.js');
+const { main, patrolTurn } = require('./index.js');
 const { createMailboxServer } = require('./server.js');
 
 async function checkHttpBody() {
@@ -139,6 +139,14 @@ async function checkHttpBody() {
   if (oversized.status !== 413) throw new Error('oversized requests must still get 413');
   const ping = await request([Buffer.from('{"op":"ping"}')]);
   if (ping.status !== 200 || ping.body.ok !== true) throw new Error('mailbox must still accept requests after an aborted body');
+  const small = JSON.stringify({ op: 'ping', note: 'é'.repeat(12500) });
+  const encoded = await main({ httpMethod: 'POST', body: Buffer.from(small).toString('base64'), isBase64Encoded: true });
+  if (encoded.statusCode !== 200) throw new Error('the body limit applies to decoded bytes');
+  const large = JSON.stringify({ op: 'ping', note: 'é'.repeat(17000) });
+  for (const [body, isBase64Encoded] of [[large, false], [Buffer.from(large).toString('base64'), true], [JSON.parse(large), false]]) {
+    const out = await main({ httpMethod: 'POST', body, isBase64Encoded });
+    if (out.statusCode !== 413) throw new Error('all gateway inputs must enforce the byte limit');
+  }
 }
 
 async function check() {
@@ -159,6 +167,8 @@ async function check() {
 
   // Intercept https.request so `postJsonIpv4` tests real request construction, URL filtering, GraphQL, and /revoke.
   const origHttpsRequest = https.request;
+  const realNow = Date.now;
+  Date.now = () => simNow;
   https.request = (opts, cb) => {
     const req = new EventEmitter();
     let reqBody = '';
@@ -251,7 +261,6 @@ async function check() {
         requestContext: { sourceIp: ip },
         body: JSON.stringify(body),
         isBase64Encoded: false,
-        __now: simNow,
       });
       return { status: out.statusCode, headers: out.headers || {}, body: JSON.parse(out.body) };
     };
@@ -608,13 +617,14 @@ async function check() {
     failRevoke = true;
     cfDayBytes = 3.5 * 1000 * 1000 * 1000;
     cfMonthBytes = 4 * 1000 * 1000 * 1000;
-    const patrolTrip = await rawPost({ op: 'patrol' });
+    const probeCount = cfGraphqlCalls;
+    await Promise.all([patrolTurn(), patrolTurn()]);
     const pending = table('rooms').get('_turn_quota').data.revokePending || [];
-    if (patrolTrip.body.ok !== true || !pending.includes('bulk-0') || !pending.includes('bulk-34')) {
+    if (cfGraphqlCalls !== probeCount + 1 || !pending.includes('bulk-0') || !pending.includes('bulk-34')) {
       throw new Error('failed revoke must keep every live username pending');
     }
     failRevoke = false;
-    await rawPost({ op: 'patrol' });
+    await patrolTurn();
     const pendingAfter = table('rooms').get('_turn_quota').data.revokePending || [];
     if (pendingAfter.length !== 0 || !revokedUsers.includes('bulk-0') || !revokedUsers.includes('bulk-34')) {
       throw new Error('patrol must retry revoke until the pending list is empty');
@@ -629,18 +639,22 @@ async function check() {
     if (quietTurn.body.iceServers.length === 0) throw new Error('quiet mint must succeed');
     const stamped = table('rooms').get('_turn_quota').data.checkedAt;
     const gql = cfGraphqlCalls;
-    await rawPost({ op: 'patrol' });
+    await patrolTurn();
     if (cfGraphqlCalls !== gql || table('rooms').get('_turn_quota').data.checkedAt !== stamped) {
       throw new Error('patrol inside the window must not re-query usage or rewrite quota');
     }
     simNow += 61 * 1000;
-    await rawPost({ op: 'patrol' });
+    await patrolTurn();
     if (cfGraphqlCalls !== gql + 1 || table('rooms').get('_turn_quota').data.checkedAt !== stamped) {
       throw new Error('unchanged egress must be re-checked without rewriting quota');
     }
     cfDayBytes = 5000;
     simNow += 61 * 1000;
-    await rawPost({ op: 'patrol' });
+    const httpPatrol = await rawPost({ op: 'patrol' });
+    if (httpPatrol.status !== 400 || table('rooms').get('_turn_quota').data.checkedAt === simNow) {
+      throw new Error('only the internal timer or TURN issuance may patrol');
+    }
+    await patrolTurn();
     const moved = table('rooms').get('_turn_quota');
     if (moved.data.checkedAt !== simNow || moved.data.dayBytes !== 5000) {
       throw new Error('changed egress must record the new sample');
@@ -699,6 +713,7 @@ async function check() {
     }
     console.log('mailbox HTTP body, pairing & all 8 security valve attack simulations ok');
   } finally {
+    Date.now = realNow;
     https.request = origHttpsRequest;
   }
 }
@@ -711,7 +726,7 @@ if (process.argv.includes('--check')) {
     const out = await main(event);
     const headers = { ...(out.headers || {}) };
     // The CloudBase gateway writes this for loopback origins; index.js leaves it out on purpose.
-    if (event.headers.origin && !headers['Access-Control-Allow-Origin']) {
+    if (/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(event.headers.origin ?? '') && !headers['Access-Control-Allow-Origin']) {
       headers['Access-Control-Allow-Origin'] = event.headers.origin;
       headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
       headers['Access-Control-Allow-Headers'] = 'Content-Type';

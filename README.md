@@ -20,7 +20,7 @@
 
 ## 直接游玩
 
-需要 Node.js 22 或更新版本。Windows 双击 `start.bat`，依赖会自动安装并打开浏览器。其他系统在项目目录运行：
+需要 Node.js 22.12 或更新版本。Windows 双击 `start.bat`，依赖会自动安装并打开浏览器。其他系统在项目目录运行：
 
 ```bash
 npm install
@@ -31,7 +31,7 @@ npm run dev
 
 ## 继续开发
 
-安装 Node.js 22 或更新版本：
+安装 Node.js 22.12 或更新版本：
 
 ```bash
 npm run dev      # 本地开发，改完刷新页面即可
@@ -47,5 +47,5 @@ npm run assets   # 改图后跑：预压缩 WebP 到 asset-cache/，和图一起
 
 - 本仓库直接提供游戏运行源码与运行图片，`素材/` 下的生成草稿与归档原图不进 git。
 - 挑战卡池的界面图标来自 [Lucide](https://lucide.dev)（lucide-static v1.48.0，ISC 许可），SVG 路径内联在 `src/ui/icons.ts`。
-- 本地单人、CPU、同屏双人、挑战模式与训练场均可运行，不含网络联机。
+- 本地单人、CPU、同屏双人、挑战模式与训练场可直接运行。站点启用联机时，可用房间号或随机匹配进行对战。
 - 欢迎通过 Issue 反馈问题，或通过 Pull Request 提交修复。提交前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)，不要上传密钥、他人私人资料或缺少必要授权的素材。仓库会对提交和 Pull Request 自动运行检查。

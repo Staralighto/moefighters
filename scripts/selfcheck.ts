@@ -68,7 +68,6 @@ import { HASH_EVERY, LockSession, Rng, SNAP_RTT_MS, TICK_MS, TICK_STEPS, dumpGam
 import { EchoBook, HOST_LEAD_MS, applyClaimHit, coastHost, guestFrame, netAudio, queueGuestState, reconcileGuestPred, resetNetForTest, snapshotGuestPred, stepSoftOffset, syncHostGuestPos, type SoftOffset } from '../src/net/play.ts';
 import { stateFor } from '../src/game/animState.ts';
 import { createGuest, createHost, decodeFrame, relayAddressCount, relaysCovered, sealCandidates, selectedPath, turnHosts, turnUrlHost } from '../src/net/rtc.ts';
-import { mock } from 'node:test';
 import { LocalPad } from '../src/net/localPad.ts';
 import { swipeEdgeBlock, swipeEdgeHit, swipeEdgeSlide, swipeGuardPop, swipeGuardWanted, toyScriptWanted } from '../src/ui/swipeBack.ts';
 import { battleFrame, comboAnchor, pictureHud } from '../src/ui/battleFrame.ts';
@@ -107,16 +106,35 @@ import { block as stageBlock, enter as stageEnter, openStage, reaim as stageReai
 import { applyUpgrade, createBuild, evoHintFor, listBuild, rollUpgradeChoices } from '../src/musou/upgrades.ts';
 import { MusouDirector } from '../src/musou/director.ts';
 import { readMusouRecords, recordMusouRun } from '../src/musou/records.ts';
+import { CardBattle, type MobKind } from '../src/cards/battle.ts';
+import { MOB_SHEET_FRAMES, MOBS } from '../src/cards/constants.ts';
+import { skillCard } from '../src/cards/convert.ts';
+import { genericCard, statusCard } from '../src/cards/generic.ts';
+import { analyzeMapCombats, generateMap, mobFaceHtml, reachableNodeIds } from '../src/cards/map.ts';
+import { rollRelicChoices } from '../src/cards/relics.ts';
+import { addNoise, advanceFloor, assistCardsOf, buildShop, CARD_ROSTER, gainExp, healRun, heroTagOf, newRun, rewardsFor } from '../src/cards/run.ts';
+import { finishRadioRun, newBattleStep, parseRadioSave, restoreBattle, restoreRun, saveRun } from '../src/cards/save.ts';
 
 /* `npm run check` runs this file through node's type stripping: no bundler, and no @types/node to type
    `import 'node:fs'` with. `process.getBuiltinModule` reaches the same builtin without an import. */
 declare const process: { getBuiltinModule(name: 'fs'): {
   readFileSync(path: string, encoding: 'utf8'): string;
+  readFileSync(path: string): { readUInt32BE(offset: number): number };
   readdirSync(path: string, options: { recursive: true }): string[];
   statSync(path: string): { size: number };
-}; getBuiltinModule(name: 'vm'): { Script: new (code: string, options?: { filename?: string }) => unknown } };
+}; getBuiltinModule(name: 'vm'): { Script: new (code: string, options?: { filename?: string }) => unknown };
+  getBuiltinModule(name: 'timers'): { setImmediate(callback: () => void): void };
+  getBuiltinModule(name: 'node:test'): { mock: {
+    method(obj: typeof globalThis, key: 'fetch', replacement: typeof fetch): { mock: {
+      callCount(): number; calls: { arguments: Parameters<typeof fetch> }[]; restore(): void;
+    } };
+    timers: { enable(options: { apis: ['setTimeout'] }): void; tick(ms: number): void; reset(): void };
+  } };
+};
 const readFileSync = process.getBuiltinModule('fs').readFileSync;
 const statSync = process.getBuiltinModule('fs').statSync;
+const { setImmediate } = process.getBuiltinModule('timers');
+const { mock } = process.getBuiltinModule('node:test');
 
 checkSpriteGuard();
 await checkDevice();
@@ -2851,7 +2869,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     const onlinePane = dialogHtml.match(/<section class="set-pane"[^>]*id="set-pane-online"[\s\S]*?<\/section>/)?.[0] ?? '';
     assert.equal(text(onlinePane), '联机代号 修改代号', 'online codename setting row has control name and button only');
     const visible = text(dialogHtml.replace(onlinePane, ''));
-    assert.equal(visible, '设置 × 通用 操控 训练场 音频 联机 外观 主题 大厅模式 自动 开 关 名册 名册显示 直接排开 按乐队分组 名册卡面 全身 头像 印章色条 显示隐藏角色 对战 必杀演出 报幕 特写 存档 导入存档 导出存档 资源 资源下载 键位方案 基础 进阶 空白处手势 自定义布局 恢复默认 编辑布局 技能 无技能冷却 无限大招 木桩 一直格挡 连段后回满血 音量 音乐 音效 播放 开打换曲 ? 只在随机播放时生效，其他时候不能改。', 'settings dialog keeps control names and option names, plus the fight-shuffle tip (the online pane exempted)');
+    assert.equal(visible, '设置 × 通用 操控 训练场 音频 联机 外观 主题 大厅模式 自动 开 关 战斗镜头 跟随 固定全景 名册 名册显示 直接排开 按乐队分组 名册卡面 全身 头像 印章色条 显示隐藏角色 对战 必杀演出 报幕 特写 存档 导入存档 导出存档 资源 资源下载 键位方案 基础 进阶 空白处手势 自定义布局 恢复默认 编辑布局 技能 无技能冷却 无限大招 木桩 一直格挡 连段后回满血 音量 音乐 音效 播放 开打换曲 ? 只在随机播放时生效，其他时候不能改。', 'settings dialog keeps control names and option names, plus the fight-shuffle tip (the online pane exempted)');
     // 二值项是开关，两三个选项是分段按钮，页签切页：设置弹窗里不再有下拉。
     assert.ok(!dialogHtml.includes('pick-btn') && (dialogHtml.match(/role="switch"/g) ?? []).length === 10, 'settings on/off rows are switches, not dropdowns');
     assert.ok(['暗色', '亮色', '跟随系统'].every(n => dialogHtml.includes(`aria-label="${n}"`)), 'theme icons keep their names for screen readers');
@@ -3190,6 +3208,94 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   }
   const sfx = readFileSync('src/audio/sfx.ts', 'utf8');
   const main = readFileSync('src/main.ts', 'utf8');
+}
+
+// Midnight Radio shares the player without advancing the normal playlist.
+{
+  const url = new URL('../src/audio/bgm.ts?radio-selfcheck', import.meta.url);
+  const music = await import(url.href) as typeof import('../src/audio/bgm.ts');
+  const originalContext = Object.getOwnPropertyDescriptor(globalThis, 'AudioContext');
+  const starts: { at: number; loop: boolean }[] = [];
+  let now = 0, playing = false;
+  class FakeContext {
+    readonly state = 'running';
+    get currentTime() { return now; }
+    async resume() {}
+    async decodeAudioData() { return { duration: 60 }; }
+    createGain() { return { gain: { value: 0 }, connect() {} }; }
+    createBufferSource() {
+      return {
+        loop: false, connect() {}, disconnect() {},
+        start(_when: number, at: number) {
+          assert.equal(playing, false, 'mode music never layers another source over the current one');
+          playing = true;
+          starts.push({ at, loop: this.loop });
+        },
+        stop() { playing = false; },
+      };
+    }
+  }
+  Object.defineProperty(globalThis, 'AudioContext', { configurable: true, value: FakeContext });
+  const request = mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL) => new Response(new ArrayBuffer(1)));
+  const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+  try {
+    music.setMusicEnabled(false);
+    music.setRadioMusic('menu');
+    assert.equal(request.mock.callCount(), 0, 'muted mode music does not fetch');
+    music.setRadioMusic(null);
+    music.setMusicOrder('seq');
+    music.playTrack(1);
+    await settle();
+    now = 7;
+    music.setRadioMusic('menu');
+    await settle();
+    assert.ok(String(request.mock.calls.at(-1)?.arguments[0]).endsWith('/midnight-radio-menu.m4a'), 'menu loads its own theme');
+    assert.deepEqual(starts.at(-1), { at: 0, loop: true });
+    assert.equal(music.musicPosition(), null, 'mode progress does not populate the library');
+    now = 11;
+    music.setRadioMusic('battle');
+    await settle();
+    assert.ok(String(request.mock.calls.at(-1)?.arguments[0]).endsWith('/midnight-radio-battle.m4a'), 'battle loads its own theme');
+    assert.deepEqual(starts.at(-1), { at: 0, loop: true });
+
+    music.setMusicOrder('shuffle');
+    music.setFightShuffle(true);
+    music.shuffleFightTrack();
+    music.stepMusic(1);
+    music.stageTake(2);
+    music.stageRelease();
+    assert.equal(music.musicIndex(), 1);
+    assert.equal(music.musicLocked(), true);
+    music.setMusicSuspended(true);
+    assert.equal(playing, false);
+    music.setMusicSuspended(false);
+    assert.equal(playing, true);
+
+    music.setRadioMusic('menu');
+    await settle();
+    assert.deepEqual(starts.at(-1), { at: 4, loop: true }, 'return from battle resumes the menu theme');
+    music.setRadioMusic('battle');
+    music.setRadioMusic(null);
+    await settle();
+    assert.deepEqual(starts.at(-1), { at: 7, loop: false }, 'even exiting while the battle track loads resumes the original song');
+    assert.equal(music.musicLocked(), false);
+
+    music.stageTake(2);
+    await settle();
+    assert.equal(music.musicIndex(), 2);
+    assert.equal(music.stagePosition(), 0);
+    music.stagePause(true);
+    assert.equal(music.stagePosition(), null);
+    music.stageRelease();
+    await settle();
+    assert.equal(music.musicIndex(), 1);
+    assert.deepEqual(starts.at(-1), { at: 7, loop: false }, 'the rhythm stage still restores the playlist');
+  } finally {
+    music.setMusicEnabled(false);
+    request.mock.restore();
+    if (originalContext) Object.defineProperty(globalThis, 'AudioContext', originalContext);
+    else Reflect.deleteProperty(globalThis, 'AudioContext');
+  }
 }
 
 {
@@ -6360,6 +6466,10 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.deepEqual(await decodeFrame(new TextEncoder().encode(hello).buffer), { t: 'hello', build: NET_BUILD, charId: 'uika' }, 'an arraybuffer frame is a hello');
   assert.deepEqual(await decodeFrame(new Blob([hello])), { t: 'hello', build: NET_BUILD, charId: 'uika' }, 'a blob frame is a hello');
   assert.equal(await decodeFrame(new Uint8Array([1, 2, 3])), null, 'a non-json frame is dropped');
+  const oversized = JSON.stringify({ text: 'x'.repeat(300_000) });
+  for (const frame of [oversized, new TextEncoder().encode(oversized), new Blob([oversized])]) {
+    assert.equal(await decodeFrame(frame), null, 'oversized frames are dropped before parsing');
+  }
   const base = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
   const line = 'candidate:1 1 udp 1 10.0.0.2 9 typ host';
   const sealed = sealCandidates(base, [line, 'a=' + line]);
@@ -6667,7 +6777,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.ok(mailboxSrc.includes('TURN_IP_DAILY_MAX') && mailboxSrc.includes('TURN_IP_CD_MS'), 'mailbox must enforce per-IP TURN cooldown and daily cap');
   assert.ok(mailboxSrc.includes('TURN_DAILY_BYTES_MAX') && mailboxSrc.includes('TURN_MONTHLY_BYTES_MAX') && mailboxSrc.includes('TURN_SPIKE_BYTES_MAX'), 'mailbox must enforce daily, monthly, and spike Cloudflare TURN byte caps');
   assert.ok(mailboxSrc.includes('callsTurnUsageAdaptiveGroups') && mailboxSrc.includes('/revoke'), 'mailbox must query Cloudflare GraphQL usage and actively revoke credentials on trip');
-  assert.ok(mailboxSrc.includes('revokePending') && mailboxSrc.includes("op === 'patrol'"), 'mailbox must persist failed TURN revokes and patrol without a new mint');
+  assert.ok(mailboxSrc.includes('revokePending'), 'mailbox must persist failed TURN revokes');
   assert.ok(!mailboxSrc.includes('slice(-30)') && !mailboxSrc.includes('slice(-29)'), 'mailbox must not drop live TURN usernames before revoke');
   assert.ok(mailboxSrc.includes('QUEUE_MAX = 20') && mailboxSrc.includes('OPEN_MAX = 30'), 'mailbox must cap concurrent queue waiters and unjoined open rooms');
   assert.ok(mailboxSrc.includes('!room.joined'), 'mailbox turn endpoint must reject unjoined rooms');
@@ -14339,5 +14449,340 @@ await checkHub();
   assert.ok(dAnom.groove < gBeforeDecay, 'groove decays smoothly during idle time');
   dAnom.setGroove(95);
   assert.equal(dAnom.grooveRank, 5, 'setGroove(95) reaches MAX/ENCORE rank');
+}
+
+// 卡牌模式（午夜电台）· 通用稀有牌、状态牌与杂讯、质变藏品及连携上限、地图连通与过载行为检查
+{
+  const sakiko = ROSTER_BY_ID.get('sakiko')!;
+  const kasumi = ROSTER_BY_ID.get('kasumi')!;
+  const subaru = ROSTER_BY_ID.get('subaru')!;
+  const lCard = skillCard(sakiko, 5);
+  const foeSpec = [{ char: kasumi, hp: 120 }, { mob: 'fan' as const, hp: 40 }];
+
+  // 1) 通用稀有牌：encore 复读角色牌、cue 反转全体距离、chorus 满气出 L 并回响、solo X费、bow 降最贵卡为0费
+  const b1 = new CardBattle(sakiko, 50, 50, [], lCard, foeSpec, rng(7));
+  b1.draw = []; b1.discard = []; b1.energy = 3;
+  const heroAtk = skillCard(sakiko, 0);
+  const encore = genericCard('encore', false);
+  b1.hand = [heroAtk, encore, genericCard('cue', false)];
+  const hpBefore = b1.foes()[0].hp;
+  b1.play(0, 1);
+  const hpAfterHero = b1.foes()[0].hp;
+  assert.ok(hpAfterHero < hpBefore, 'hero card deals damage before encore');
+  b1.play(0, 1);
+  assert.ok(b1.foes()[0].hp < hpAfterHero, 'encore replays the previous hero card');
+
+  const d0Before = b1.foes()[0].dist, d1Before = b1.foes()[1].dist;
+  b1.play(0, 1);
+  assert.ok(b1.foes()[0].dist !== d0Before && b1.foes()[1].dist !== d1Before, 'cue flips distances of all living foes');
+  assert.ok(b1.player.block > 0, 'cue grants block when foes change distance');
+
+  // chorus + L 回响 & solo X 费 & bow 降费
+  const b2 = new CardBattle(sakiko, 40, 50, [], lCard, [{ char: kasumi, hp: 200 }], rng(11));
+  b2.draw = [skillCard(sakiko, 0), skillCard(sakiko, 1)]; b2.energy = 3;
+  const heavyCard = skillCard(sakiko, 4);
+  heavyCard.cost = 2;
+  b2.hand = [genericCard('chorus', false), genericCard('bow', false), heavyCard];
+  b2.play(0, 1);
+  assert.equal(b2.player.qi, b2.player.qiMax, 'chorus fills qi gauge to max');
+  assert.ok(b2.hand.some(c => c.slot === 5 && c.temp), 'chorus offers L ult card immediately');
+  const hpBeforeL = b2.foes()[0].hp;
+  const ultIdx = b2.hand.findIndex(c => c.slot === 5);
+  const lActs = b2.play(ultIdx, 1);
+  assert.ok(lActs.length >= 2 && b2.foes()[0].hp < hpBeforeL, 'chorus triggers L echo replay');
+  b2.play(0, 1); // bow
+  assert.equal(b2.cardCost(heavyCard), 0, 'bow reduces highest-cost card in hand to 0 for the turn');
+
+  const bSolo = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 120 }], rng(13));
+  bSolo.energy = 3;
+  bSolo.hand = [genericCard('solo', false)];
+  const soloActs = bSolo.play(0, 1);
+  assert.equal(bSolo.energy, 0, 'solo spends all remaining energy');
+  assert.equal(soloActs[0].segs.length, 6, 'solo hits X*2 segments');
+
+  // 2) 状态牌不可打出 + 回合末扣血 + 雪花解码收音机销毁补抽伤敌
+  const bSt = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 100 }], rng(17));
+  const nerv = statusCard('nerves');
+  bSt.hand = [nerv];
+  assert.ok(bSt.canPlay(nerv, 1) !== '', 'nerves status card cannot be played');
+  bSt.endTurn();
+  assert.ok(bSt.player.hp <= 47, 'nerves deals self damage when left in hand at turn end');
+
+  const bRadio = new CardBattle(
+    sakiko, 50, 50,
+    [statusCard('nerves'), statusCard('offkey'), skillCard(sakiko, 0), skillCard(sakiko, 0), skillCard(sakiko, 0), skillCard(sakiko, 0)],
+    lCard, [{ char: kasumi, hp: 100 }], rng(19), { relics: ['static-radio'] },
+  );
+  assert.ok(bRadio.foes()[0].hp < 100 || bRadio.exhaust.length > 0, 'static-radio exhausts drawn status cards and blasts foes');
+
+  // 3) 质变藏品连携：speaker-wall 弹射上限、gold-mic、burn-furnace 引爆、wall-matrix 跨回合保留架势、all-stage-pass 连锁上限、broken-tower 80% 双发
+  const bSpk = new CardBattle(
+    sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 150 }], rng(23),
+    { relics: ['speaker-wall'] },
+  );
+  bSpk.hand = [genericCard('back', false)];
+  const spkActs = bSpk.play(0, 1);
+  const wallActs = spkActs.filter(a => a.fxId === 'speaker-wall');
+  assert.ok(wallActs.length >= 1 && wallActs.length <= 3, 'speaker-wall triggers on distance shift and respects bounce chain cap');
+
+  const bMic = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 150 }], rng(29), { relics: ['gold-mic'] });
+  assert.ok(bMic.player.qiMax < lCard.qi, 'gold-mic lowers L qi threshold');
+  bMic.player.qi = bMic.player.qiMax;
+  const followAtk = skillCard(sakiko, 0);
+  bMic.hand = [{ ...lCard, qi: bMic.player.qiMax, temp: true }, followAtk];
+  bMic.play(0, 1);
+  assert.ok(bMic.player.qi > 0 && bMic.cardCost(followAtk) === 0, 'gold-mic retains partial qi and makes next hero attack free');
+
+  const bFurn = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 200 }], rng(31), { relics: ['burn-furnace'] });
+  const conf = genericCard('confetti', false);
+  bFurn.hand = [conf, { ...conf }, { ...conf }];
+  bFurn.play(0, 1);
+  bFurn.play(0, 1);
+  const furnActs = bFurn.play(0, 1);
+  assert.ok(furnActs.some(a => a.fxId === 'burn-furnace') && bFurn.foes()[0].hp < 170, 'burn-furnace detonates AoE burn once burn reaches threshold');
+
+  const bWall = new CardBattle(subaru, 50, 50, [], skillCard(subaru, 5), [{ char: kasumi, hp: 120 }], rng(37), { relics: ['wall-matrix'] });
+  const stanceCard = [2, 3, 4].map(i => skillCard(subaru, i)).find(c => c.kind === 'stance')!;
+  bWall.hand = [stanceCard, genericCard('guard', false)];
+  bWall.play(0, 1);
+  bWall.play(0, 1);
+  bWall.endTurn();
+  assert.ok(bWall.player.stances.length > 0, 'wall-matrix keeps stances across turns');
+
+  const assistA = { ...skillCard(kasumi, 2), assist: true };
+  const assistB = { ...skillCard(subaru, 2), assist: true };
+  const bPass = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 180 }], rng(41), { relics: ['all-stage-pass'] });
+  bPass.draw = [assistB, { ...assistB }, { ...assistB }];
+  bPass.hand = [assistA];
+  const passActs = bPass.play(0, 1);
+  assert.equal(passActs.filter(a => a.fxId === 'all-stage-pass').length, 1, 'all-stage-pass chains another teammate assist within chain cap');
+
+  const bTower = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 180 }], rng(43), { relics: ['broken-tower'], noise: 85 });
+  bTower.hand = [skillCard(sakiko, 0)];
+  const towerActs = bTower.play(0, 1);
+  assert.ok(towerActs.some(a => a.fxId === 'broken-tower'), 'broken-tower doubles first hero card at >=80% noise');
+
+  // 4) 地图连通、杂讯 100% 过载标记与藏品不重复掉落
+  const testRun = newRun('sakiko', rng(47));
+  const normal = newRun('sakiko', rng(47), 1);
+  const hard = newRun('sakiko', rng(47), 10);
+  const match = normal.map.nodes.find(n => n.type === 'fight' && n.foes?.length)!;
+  const step = newBattleStep(normal, match, true);
+  const firstFight = restoreBattle(normal, match, step);
+  const hardFight = restoreBattle(hard, match, newBattleStep(hard, match, true));
+  assert.ok(firstFight.foes().every((f, i) => hardFight.foes()[i].maxHp > f.maxHp && hardFight.foes()[i].dmgMul === f.dmgMul),
+    'difficulty raises the health of all foes, including the extra overclock foe');
+  normal.map.currentId = match.id;
+  match.done = true;
+  const target = firstFight.foes()[0].id;
+  const card = firstFight.hand.findIndex(c => !firstFight.canPlay(c, target));
+  firstFight.play(card, target);
+  step.actions.push({ card, target });
+  firstFight.endTurn();
+  step.actions.push('end');
+  const savedRadio = parseRadioSave(null);
+  savedRadio.active = saveRun(normal, step);
+  const brokenRadio = JSON.parse(JSON.stringify(savedRadio));
+  brokenRadio.active.run.map.edges.push([0, 1000]);
+  assert.equal(parseRadioSave(JSON.stringify(brokenRadio)).active, null, 'a broken link discards only the active radio run');
+  brokenRadio.active.run.map.edges.pop();
+  brokenRadio.active.step.actions = null;
+  assert.equal(parseRadioSave(JSON.stringify(brokenRadio)).active, null, 'an unreadable action log cannot resume a battle');
+  const loadedRadio = parseRadioSave(JSON.stringify(savedRadio));
+  const recovered = restoreRun(loadedRadio.active!);
+  assert.equal(recovered.run.map.currentId, match.id, 'resume retains chosen map route');
+  assert.equal(recovered.run.map.nodes.find(n => n.id === match.id)?.foes?.[0].char, match.foes?.[0].char,
+    'saved map resolves enemies back to character data');
+  assert.ok(recovered.step.kind === 'battle', 'resume retains the battle checkpoint');
+  if (recovered.step.kind === 'battle') {
+    const resumedFight = restoreBattle(recovered.run, match, recovered.step);
+    assert.deepEqual(resumedFight, firstFight, 'continued battle restores every pile, unit and per-turn effect');
+    assert.deepEqual(resumedFight.endTurn(), firstFight.endTurn(), 'future draws and enemy actions stay deterministic');
+  }
+  assert.equal(finishRadioRun(loadedRadio, normal, false), false, 'a loss clears the slot without unlocking a tier');
+  assert.equal(loadedRadio.active, null, 'finished runs leave no resumable slot');
+  assert.equal(finishRadioRun(loadedRadio, normal, true), true, 'winning the highest available tier unlocks the next one');
+  assert.equal(finishRadioRun(loadedRadio, normal, true), false, 'winning an earlier tier again does not skip a tier');
+  const map = generateMap('sakiko', [], rng(53));
+  const startReach = reachableNodeIds(map);
+  assert.ok(startReach.length >= 2, 'generated map offers multiple starting channels');
+  const visited = new Set<number>(startReach);
+  const queue = [...startReach];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const [a, b] of map.edges) if (a === cur && !visited.has(b)) { visited.add(b); queue.push(b); }
+  }
+  assert.ok(visited.has(map.nodes[map.nodes.length - 1].id), 'map connects starting channels all the way to boss tower');
+
+  assert.equal(addNoise(testRun, 40), false, 'noise below 100 does not trigger overload');
+  assert.equal(addNoise(testRun, 60), true, 'noise reaching 100 triggers overload flag');
+  const picks = rollRelicChoices(['fold-rail'], testRun.hero, testRun.deck, testRun.noise, 3, rng(59));
+  assert.equal(picks.length, 3, 'rollRelicChoices returns 3 relics');
+  assert.ok(new Set(picks.map(p => p.id)).size === 3 && !picks.some(p => p.id === 'fold-rail'), 'rollRelicChoices excludes owned and avoids duplicates');
+
+  // 5) 5 层避战选关算法与连通性（多随机种子不变量）
+  for (let i = 0; i < 60; i++) {
+    const m1 = generateMap('sakiko', [], rng(1000 + i * 97777), 1);
+    const c1 = analyzeMapCombats(m1.nodes, m1.edges);
+    assert.equal(c1.minCombats, 1, 'floor 1 always guarantees a 1-combat avoidance path');
+
+    const m4 = generateMap('sakiko', [], rng(4000 + i * 97777), 4);
+    const c4 = analyzeMapCombats(m4.nodes, m4.edges);
+    assert.ok(c4.minCombats >= 2, 'floor 4 enforces at least 2 combats on every path');
+
+    const m5 = generateMap('sakiko', [], rng(5000 + i * 97777), 5);
+    const c5 = analyzeMapCombats(m5.nodes, m5.edges);
+    assert.ok(c5.minCombats === 1 && c5.maxCombats === 2, 'floor 5 sprint map preserves 1..2 combats');
+  }
+  const f2Mins = new Set<number>();
+  for (let i = 0; i < 60; i++) {
+    const m2 = generateMap('sakiko', [], rng(2000 + i * 97777), 2);
+    const c2 = analyzeMapCombats(m2.nodes, m2.edges);
+    assert.ok(c2.minCombats >= 1, 'floor 2 never permits 0-combat path');
+    f2Mins.add(c2.minCombats);
+  }
+  assert.ok(f2Mins.has(1) && f2Mins.has(2), 'floor 2 probabilistically offers 1-combat or 2-combat minimum paths');
+
+  // 6) 局内热度等级升级回血（前期快后期慢）与 5 层被动杂讯推进
+  const lvRun = newRun('sakiko', rng(61));
+  lvRun.hp = Math.floor(lvRun.maxHp * 0.4);
+  const startMax = lvRun.maxHp;
+  const lv1 = gainExp(lvRun, 30);
+  assert.ok(lv1.levelsGained === 1 && lvRun.level === 2 && lv1.healed > 0 && lvRun.maxHp > startMax, 'early EXP levels up, increases maxHp and heals');
+  const lvLate = gainExp(lvRun, 30);
+  assert.equal(lvLate.levelsGained, 0, 'same 30 EXP does not reach LV.3 threshold (35 gap > 30)');
+
+  const flRun = newRun('sakiko', rng(67));
+  for (let f = 2; f <= 5; f++) {
+    const adv = advanceFloor(flRun, rng(70 + f));
+    assert.equal(adv.floor, f, 'advanceFloor steps cleanly from floor 1 to 5');
+  }
+  assert.equal(flRun.noise, 50, '5 floors of passive environmental noise sum to 50 without forcing overload');
+
+  // 7) 电表倒转组合（嗜血安可 + 溢流电容 + 重低音血泵）局内外验证
+  const revRun = newRun('sakiko', rng(71));
+  revRun.relics.push('overflow-cap');
+  revRun.hp = revRun.maxHp;
+  const outOver = healRun(revRun, 12);
+  assert.equal(outOver.maxHpGain, 12, 'overflow-cap converts out-of-battle overheal to maxHp');
+
+  const bRev = new CardBattle(
+    sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 200 }], rng(73),
+    { relics: ['overflow-cap', 'blood-encore', 'subwoofer-heart'] },
+  );
+  assert.ok(bRev.player.buff >= 3 && bRev.player.block >= 12, 'subwoofer-heart converts initial maxHp into buff and block');
+  bRev.player.qi = bRev.player.qiMax;
+  bRev.hand = [{ ...lCard, qi: bRev.player.qiMax, temp: true }];
+  const foeBeforeRev = bRev.foes()[0].hp;
+  const revActs = bRev.play(0, 1);
+  assert.ok(bRev.playerMaxHp > 50, 'overflow-cap raises in-battle maxHp on blood-encore overheal');
+  assert.ok(revActs.some(a => a.fxId === 'subwoofer-heart') && bRev.foes()[0].hp < foeBeforeRev, 'subwoofer-heart fires piercing pulse when maxHp increases');
+
+  // 8) 5 大 Boss 专属机制行为检查
+  const bBeat = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 200, boss: true }], rng(79), { bossGimmick: 'beat-charge' });
+  bBeat.hand = []; bBeat.draw = []; bBeat.endTurn(); // turn 1 -> picks turn 2
+  bBeat.hand = []; bBeat.draw = []; bBeat.endTurn(); // turn 2 -> picks turn 3
+  assert.equal(bBeat.foes()[0].intent?.genericId, 'boss-charge', 'beat-charge schedules heavy charge attack every 3rd turn');
+
+  const bJam = new CardBattle(sakiko, 50, 50, [], lCard, [{ char: kasumi, hp: 200, boss: true }], rng(83), { bossGimmick: 'static-jam' });
+  bJam.hand = []; bJam.draw = []; bJam.endTurn(); // turn 1 -> picks turn 2
+  assert.equal(bJam.foes()[0].intent?.genericId, 'foe-jam-heavy', 'static-jam schedules heavy status jam on even turns');
+
+  const bDuet = new CardBattle(
+    sakiko, 60, 60, [], lCard,
+    [{ char: kasumi, hp: 200, boss: true }, { char: subaru, hp: 200, boss: true }],
+    rng(89), { bossGimmick: 'band-duet' },
+  );
+  const buffBeforeDuet = bDuet.foes()[0].buff;
+  bDuet.hand = []; bDuet.draw = []; bDuet.endTurn();
+  assert.ok(bDuet.foes()[0].buff > buffBeforeDuet, 'band-duet grants resonance buff when both bosses survive');
+
+  const bCore = new CardBattle(sakiko, 60, 60, [], lCard, [{ char: kasumi, hp: 100, boss: true }], rng(97), { bossGimmick: 'signal-core' });
+  bCore.foes()[0].hp = 45;
+  bCore.hand = [skillCard(sakiko, 0)];
+  const coreActs = bCore.play(0, 1);
+  assert.ok(coreActs.some(a => a.texts.some(t => t.text.includes('二阶段'))) && bCore.foes()[0].block >= 24, 'signal-core triggers phase 2 buff and shield at <=50% HP');
+
+  // 9) 全 75 名可玩角色：开局构筑、援护池（含初华双团、无乐队跨团互助）、全部 450 技能换算与战斗出牌
+  assert.equal(CARD_ROSTER.length, PLAYABLE.length, 'card roster exposes every playable character');
+  for (let idx = 0; idx < CARD_ROSTER.length; idx++) {
+    const ch = CARD_ROSTER[idx];
+    const r = newRun(ch.id, rng(1000 + idx));
+    assert.ok(r.deck.length >= 10 && r.maxHp > 0 && heroTagOf(ch).length > 0, `${ch.id} creates a valid starting run`);
+    const assists = assistCardsOf(ch, rng(2000 + idx));
+    assert.ok(assists.length > 0, `${ch.id} receives valid assist cards`);
+    const rews = rewardsFor(r, rng(3000 + idx));
+    assert.equal(rews.length, 3, `${ch.id} rolls 3 distinct card rewards`);
+    const shop = buildShop(r, rng(4000 + idx));
+    assert.equal(shop.cards.length, 3, `${ch.id} populates 3 shop cards`);
+
+    const foe = CARD_ROSTER[(idx + 1) % CARD_ROSTER.length];
+    const bAll = new CardBattle(ch, 60, 60, r.deck, r.lCard, [{ char: foe, hp: 150 }], rng(5000 + idx));
+    for (let slot = 0; slot < 6; slot++) {
+      const card = skillCard(ch, slot);
+      if (card.kind === 'atk' || card.kind === 'stance') assert.ok(card.dmg > 0 && card.hits > 0, `${ch.id}:${slot} has positive damage`);
+      else if (card.kind === 'skill') assert.ok(card.words.length >= 1, `${ch.id}:${slot} skill has effect words`);
+      else if (card.kind === 'power') assert.ok(card.words.some(w => w !== '持续'), `${ch.id}:${slot} power has active words`);
+
+      bAll.energy = 10;
+      bAll.foes()[0].dist = card.shape === 'grab' ? 'near' : bAll.foes()[0].dist;
+      if (slot === 5) {
+        bAll.player.qi = bAll.player.qiMax;
+        bAll.hand = [{ ...card, qi: bAll.player.qiMax, temp: true }];
+      } else {
+        bAll.hand = [card];
+      }
+      assert.equal(bAll.canPlay(bAll.hand[0], 1), '', `${ch.id}:${slot} can be played`);
+      const acts = bAll.play(0, 1);
+      assert.ok(acts.length >= 1, `${ch.id}:${slot} resolves battle actions`);
+    }
+  }
+
+  // 初华同时收录 Ave Mujica 与 sumimi（纯田真奈）援护；无乐队角色跨团且萌趣世界优先
+  const uikaAssists = assistCardsOf(ROSTER_BY_ID.get('uika')!, rng(101));
+  assert.ok(uikaAssists.some(c => c.charId === 'mana') && uikaAssists.some(c => c.charId === 'sakiko'), 'uika assist pool includes both sumimi and Ave Mujica');
+  const mizuhoAssists = assistCardsOf(ROSTER_BY_ID.get('mizuho')!, rng(103));
+  assert.ok(mizuhoAssists.some(c => c.charId === 'shiori' || c.charId === 'tensora' || c.charId === 'viola'), 'bandless moe-world hero prioritizes moe-world guest assists');
+
+  // 能力牌首打保留眩晕/击退等进攻词、0伤突进把远距敌人拉近、架势反击不重复刷格挡
+  const mana = ROSTER_BY_ID.get('mana')!;
+  const bMana = new CardBattle(mana, 60, 60, [], skillCard(mana, 5), [{ char: kasumi, hp: 120 }], rng(107));
+  bMana.player.qi = bMana.player.qiMax;
+  bMana.hand = [{ ...skillCard(mana, 5), qi: bMana.player.qiMax, temp: true }];
+  bMana.play(0, 1);
+  assert.ok(bMana.foes()[0].st.stun > 0 && bMana.player.block > 0 && bMana.player.powers.length > 0, 'mana L stuns foe, grants block and registers power');
+
+  const rana = ROSTER_BY_ID.get('rana')!;
+  const bRana = new CardBattle(rana, 60, 60, [], skillCard(rana, 5), [{ char: kasumi, hp: 120 }], rng(109));
+  bRana.foes()[0].dist = 'far';
+  bRana.energy = 3;
+  bRana.hand = [skillCard(rana, 3)];
+  bRana.play(0, 1);
+  assert.equal(bRana.foes()[0].dist, 'near', 'zero-damage dash card pulls target to near');
+
+  const chisato = ROSTER_BY_ID.get('chisato')!;
+  const bChisato = new CardBattle(chisato, 60, 60, [], skillCard(chisato, 5), [{ char: kasumi, hp: 120 }], rng(113));
+  bChisato.energy = 3;
+  bChisato.hand = [skillCard(chisato, 3)];
+  bChisato.play(0, 1);
+  const blockAfterCast = bChisato.player.block;
+  bChisato.foes()[0].intent = skillCard(kasumi, 0);
+  bChisato.endTurn();
+  assert.ok(blockAfterCast > 0 && bChisato.foes()[0].hp < 120, 'stance blocks on cast and counters foe attack without stalling');
+
+  // 小怪脸部中心锚点与精灵表帧数校验：每个小怪必须有有效 [fx, fy] 标记，且精灵表宽高比匹配帧数
+  for (const kind of Object.keys(MOBS) as MobKind[]) {
+    const [fx, fy] = MOBS[kind].face;
+    assert.ok(fx > 0 && fx < 1 && fy > 0 && fy < 1, `mob ${kind} face anchor stays inside frame 0`);
+    const png = readFileSync(`public/musou/mobs/${kind}.png`);
+    const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+    assert.equal(w / h, MOB_SHEET_FRAMES, `mob ${kind} spritesheet matches ${MOB_SHEET_FRAMES} square frames`);
+    const html = mobFaceHtml(kind, `/musou/mobs/${kind}.png`);
+    assert.ok(
+      html.includes(`data-mob="${kind}"`) && html.includes(`data-fx="${fx}"`) && html.includes(`data-fy="${fy}"`)
+        && html.includes(`--fx:${fx}`) && html.includes(`--fy:${fy}`) && html.includes(`--mob-frames:${MOB_SHEET_FRAMES}`),
+      `mobFaceHtml emits face-center anchor markers for ${kind}`,
+    );
+  }
 }
 console.log('selfcheck ok');

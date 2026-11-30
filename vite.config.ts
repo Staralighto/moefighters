@@ -163,6 +163,9 @@ function sourceHash(): string {
   return h.digest('hex').slice(0, 12);
 }
 
+const localOnly = ['local', '素材', 'outputs', 'Claude outputs', '_transfer', 'docs', 'skills', 'asset-cache',
+  '.agents', '.aws', '.claude', '.codex', '.commandcode'].map(dir => `**/${dir}/**`);
+
 export default defineConfig(({ command }) => ({
   define: { __NET_HASH__: JSON.stringify(sourceHash()) },
   // Toy hosts the built page under /toy/<slug>/. Dev stays at the site root.
@@ -179,7 +182,15 @@ export default defineConfig(({ command }) => ({
   ],
   // 开发服务器只监听游戏自己的文件。local/ 里放过 Python 虚拟环境（4 万多个文件）：不排除的话，
   // 每次启动都要先把它们逐个登记、再扫一遍其中的 .html，期间所有请求一起卡住十几秒到半分钟。
-  server: { host: true, watch: { ignored: ['**/*venv*/**', '**/.venv/**', '**/__pycache__/**', '**/site-packages/**', '**/_transfer/**'] } },
+  server: {
+    host: true,
+    fs: {
+      // Adding deny patterns replaces Vite's defaults. Keep those protections alongside repo-local files.
+      deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der,jks}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+        'credentials.json', 'secrets.json', 'id_rsa', 'id_ed25519', ...localOnly],
+    },
+    watch: { ignored: ['**/*venv*/**', '**/.venv/**', '**/__pycache__/**', '**/site-packages/**', ...localOnly] },
+  },
   // 依赖扫描只从游戏首页出发（默认会把项目里每个 .html 都当入口，包括 local/、素材/ 里的预览页和虚拟环境自带的网页）。
   optimizeDeps: { entries: ['index.html'] },
   preview: { host: true },

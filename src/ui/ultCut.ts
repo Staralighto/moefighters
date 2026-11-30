@@ -1,6 +1,6 @@
 import type { FightGame } from '../game/game.ts';
 import type { Fighter } from '../game/fighter.ts';
-import { ULT_FREEZE } from '../game/game.ts';
+import { ULT_FREEZE } from '../game/constants.ts';
 import { portraitOf, type Portrait } from '../data/portraits.ts';
 import { loadImage } from '../assets/loader.ts';
 

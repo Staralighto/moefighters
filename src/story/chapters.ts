@@ -97,18 +97,18 @@ export interface Chapter {
 /** 我方几人 v 对面几人。 */
 export type Format = '2v2' | '2v1' | '1v1' | '1v2';
 export const FORMAT_BASE: Record<Format, { hp: number; damage: number; label: string }> = {
-  '2v2': { hp: 1.1, damage: 1.1, label: '二对二' },
+  '2v2': { hp: 1.05, damage: 1.05, label: '二对二' },
   '2v1': { hp: 1.8, damage: 1.2, label: '二打一' },
-  '1v1': { hp: 1.1, damage: 1.1, label: '一对一' },
-  // 两人夹击的优势大，每人只给 0.5。
-  '1v2': { hp: .5, damage: .5, label: '一打二' },
+  '1v1': { hp: 1.05, damage: 1.05, label: '一对一' },
+  // 两人夹击的优势大，分别降低每名对手的体力和伤害。
+  '1v2': { hp: .4, damage: .4, label: '一打二' },
 };
 /** 体力、伤害之外的词条（固定档位）。 */
 export type Perk = 'cd' | 'poise' | 'energy';
 export const PERKS: Record<Perk, { mods: ChallengeMods; label: string }> = {
-  cd: { mods: { cdMul: .8 }, label: '技能冷却缩短' },
-  poise: { mods: { stunMul: .75 }, label: '受击硬直缩短' },
-  energy: { mods: { energyMul: 1.3 }, label: '充能加快' },
+  cd: { mods: { cdMul: .8 }, label: '技能冷却时间' },
+  poise: { mods: { stunMul: .75 }, label: '受击硬直时间' },
+  energy: { mods: { energyMul: 1.3 }, label: '气力获取' },
 };
 /** BOSS 受到伤害的倍率。 */
 export const BOSS_TAKEN = .9;
@@ -227,7 +227,7 @@ export const CHAPTERS: Chapter[] = [{
     { id: '2-08', title: '孤身陷重围', type: '战斗', scene: 'ring', row: 1, cast: [],
       teaser: '跑得快是她的强项。可这一次，对面站着的是她认识的人。',
       copies: { 祥子: 'always', 喵梦: 'always' },
-      // 生存关不套标准：输赢和对面体力无关，标准人机 + 0.6 伤害（同一打二）。
+      // 生存关使用独立规则：标准人机，伤害为原本的 60%，胜负与对手体力无关。
       battle: { us: ['anon'], usMods: { seal: true }, survive: 40, custom: true,
         foes: [{ id: 'sakiko', nightmare: true, mods: { damage: .6 } }, { id: 'nyamu', nightmare: true, mods: { damage: .6 } }], difficulty: 1,
         goals: [{ k: 'win', label: '撑过 40 秒' }, { k: 'hp', v: 15 }, { k: 'combo', v: 6 }], rule: '一对二 · 闪耀之力未觉醒，只能用 J / K · 撑过 40 秒' } },

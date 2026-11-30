@@ -1,7 +1,8 @@
 import { PLAYABLE, PLAYABLE_BY_ID, PUBLIC_ROSTER, ROSTER_BY_ID, bandMembers, guestsFor } from './data/characters.ts';
 import { STAGES } from './data/stages.ts';
 import type { CharacterData, StageData } from './data/types.ts';
-import { FightGame, MINION_BAND } from './game/game.ts';
+import type { FightGame } from './game/game.ts';
+import { MINION_BAND } from './game/constants.ts';
 import { KeyboardInput, TouchInput, type InputTarget } from './game/input.ts';
 import type { Renderer } from './render/renderer.ts';
 import { isLiteFx, setLiteFx, shouldGoLite } from './render/fxQuality.ts';
@@ -14,7 +15,7 @@ import { MUSOU_FIGHT_ART } from './musou/placeholders.ts';
 import { bindMusouSound, clearMusouHud, renderPauseBuild, syncMusouAudio } from './musou/hud.ts';
 import { recordMusouRun } from './musou/records.ts';
 import { buildMusouReport } from './musou/report.ts';
-import { cycleMusicOrder, onMusicChange, fightShuffle, musicEnabled, musicOrder, musicTitle, musicTracks, musicVolume, nudgeMusic, pokeMusic, setFightShuffle, setMusicEnabled, setMusicHeld, setMusicOrder, setMusicSuspended, setMusicVolume, shuffleFightTrack, stageOwnsMusic, stagePause, stageRelease, stepMusic } from './audio/bgm.ts';
+import { cycleMusicOrder, onMusicChange, fightShuffle, musicEnabled, musicLocked, musicOrder, musicTitle, musicTracks, musicVolume, nudgeMusic, pokeMusic, setFightShuffle, setMusicEnabled, setMusicHeld, setMusicOrder, setMusicSuspended, setMusicVolume, shuffleFightTrack, stagePause, stageRelease, stepMusic } from './audio/bgm.ts';
 import { matchName, parseRosterThumb, SelectScreen, type MatchSetup } from './ui/select.ts';
 import { bestLabel, challengeName, deckLabel, foeCount, hideBuffPicker, readBest, readRun, rollEnemies, showBuffPicker, stageSetup, writeBest, writeRun, type ChallengeKind, type ChallengeRun } from './ui/challenge.ts';
 import { cycleSkillTier, hideEnd, setBattleGuide, setRoundLabel, showBanner, showEnd, updateHUD } from './ui/hud.ts';
@@ -25,18 +26,18 @@ import { setIconBtn } from './ui/iconBtn.ts';
 import { hideVersus, showVersus, versusHeld, versusProgress, versusSides } from './ui/versusCut.ts';
 import { resetUltCut, watchUlt } from './ui/ultCut.ts';
 import { mountSegThumbs } from './ui/segThumb.ts';
-import { applyTouchDevice, watchTouch } from './ui/device.ts';
+import { applyTouchDevice, isIPadDevice, watchTouch } from './ui/device.ts';
 import { applyTouchLayout, bindBattleFrame, onBattleLayout } from './ui/touchLayout.ts';
 import { resetCamera, stepCamera } from './ui/battleCamera.ts';
 import { onMediaChange } from './ui/media.ts';
 import { bindDialogFallback, closePopover } from './ui/overlays.ts';
 import { bindSwipeGuard } from './ui/swipeBack.ts';
-import { bindPick, bindSeg, bindSwitch, bindTabs, bindTip, setTrainPrefs, setUltShowPref, trainPrefs, ultShowPref, type UltShow } from './ui/settings.ts';
+import { battleCameraPref, bindPick, bindSeg, bindSwitch, bindTabs, bindTip, setBattleCameraPref, setTrainPrefs, setUltShowPref, trainPrefs, ultShowPref, type UltShow } from './ui/settings.ts';
 import { blankGesture, hasCustom, onControls, resetLayout, scheme, setBlankGesture, setScheme, type Scheme } from './ui/controls.ts';
 import { abortPadEditor, openPadEditor, padEditing } from './ui/padEditor.ts';
 import { setThemePref, themePref, type ThemePref } from './ui/theme.ts';
 import { bindOnline, CODENAME_ADJS, CODENAME_CHARS, ensureCodename, formatCodename, setCodenameWords, type NetPlan } from './ui/online.ts';
-import { beginNet, endNet, keepLink, netAfter, netAudio, netBefore, netEpoch, netHidden, netLock, netLockFrame, netLog, netRematch, noteEnd, type NetEnd } from './net/play.ts';
+import type { NetEnd } from './net/play.ts';
 import { paintConnection } from './ui/netConnection.ts';
 import type { Link } from './net/rtc.ts';
 import { LocalPad } from './net/localPad.ts';
@@ -45,7 +46,8 @@ import { afterMatch } from './tasks/hook.ts';
 import { bindSaveUi } from './ui/saveUi.ts';
 import { bindResources } from './ui/resources.ts';
 import { chunk } from './assets/chunk.ts';
-import { bindHub, closeHub, hubOpen, openHub, registerHubPage, setNavHome, setNavStamps } from './ui/hub.ts';
+import { bindHub, closeHub, hubOpen, hubSignal, openHub, registerHubPage, setNavHome, setNavStamps } from './ui/hub.ts';
+import { minigamesPage } from './ui/minigames.ts';
 import { bindLayerBack, registerLayer } from './ui/layerBack.ts';
 import { bindPeeks } from './ui/peek.ts';
 import { bindLobby, selectOnScreen } from './ui/lobby.ts';
@@ -68,7 +70,6 @@ import { progressLine, refreshStoryMap, selectStage, setStoryPlay, setStoryRules
 import { afterWin, bindStory, leaveStory, playStage, storyFight } from './story/run.ts';
 import { hasNew, nextStage, onStory } from './story/progress.ts';
 import { ALL_STAGES, stageById } from './story/chapters.ts';
-import { setTheatreSound } from './story/theatre.ts';
 import { bindMusou, musouPage } from './musou/page.ts';
 import { earn } from './save/wallet.ts';
 
@@ -81,9 +82,10 @@ const sfx = new Sfx();
 const images: ImageCache = new Map();
 
 let game: FightGame | null = null;
+let net: typeof import('./net/play.ts') | null = null;
 let renderer: Renderer | null = null;
 /* Dev builds only: the online E2E run reads the live match from here. */
-if (import.meta.env.DEV) (window as unknown as { __mf?: unknown }).__mf = { game: () => game, lock: () => netLock(), log: () => netLog };
+if (import.meta.env.DEV) (window as unknown as { __mf?: unknown }).__mf = { game: () => game, lock: () => net?.netLock(), log: () => net?.netLog ?? [] };
 /* 开发检测工具（ui/devProbe.ts）：后台页跳转、模拟减少动效、截断 / 溢出扫描、强制演加载条。生产包不含。 */
 if (import.meta.env.DEV) void import('./ui/devProbe.ts');
 let raf = 0;
@@ -100,7 +102,7 @@ const input = new KeyboardInput(inputGame);
 input.attach();
 new TouchInput(inputGame, $('touchpad')).attach();
 applyTouchLayout();
-bindBattleFrame();
+const relayoutBattle = bindBattleFrame();
 bindSwipeGuard();
 /* Phones get one on-screen key set, so body.touch caps the match at one human.
    The ruling itself lives in ui/device.ts: capability is decided in one place, not per call site. */
@@ -116,6 +118,42 @@ if (import.meta.env.DEV) {
    the full sheets stream in during the fight and replace them. */
 performance.setResourceTimingBufferSize?.(1000);
 const previewViews = createViews(PLAYABLE, images);
+async function openRadio(fromMenu?: AbortSignal): Promise<void> {
+  sfx.unlock();
+  pokeMusic();
+  let leftMenu = false;
+  try {
+    const { openCardMode } = await withLoadTimeout(chunk(() => import('./cards/page.ts')));
+    if (fromMenu?.aborted) return;
+    if (fromMenu) {
+      closeHub();
+      leftMenu = true;
+    }
+    openCardMode({
+      images, views: previewViews, sfx, preload: s => preload(images, s), assetsFor,
+      onExit: fromMenu ? () => openHub('minigames') : undefined,
+    });
+  } catch (err) {
+    if (leftMenu) openHub('minigames');
+    else if (fromMenu?.aborted) return;
+    console.warn('午夜电台加载失败', err);
+    toast('午夜电台加载失败，请重试');
+  }
+}
+/* 开发直达入口：地址栏 ?card=1，或首页左下的开发按钮。 */
+if (import.meta.env.DEV) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = '卡牌模式 · DEV';
+  btn.className = 'dev-card-entry';
+  btn.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:800;padding:6px 12px;border-radius:999px;border:1px dashed #ff3b7f;background:#17151fdd;color:#ffd2e0;font:700 12px "MF Mono",monospace;cursor:pointer';
+  btn.onclick = () => { void openRadio(); };
+  document.body.appendChild(btn);
+  const style = document.createElement('style');
+  style.textContent = 'body.in-battle .dev-card-entry, body.card-mode-on .dev-card-entry, #hub[data-page="minigames"]:not([hidden]) ~ .dev-card-entry { display: none; }';
+  document.head.appendChild(style);
+  if (new URLSearchParams(location.search).has('card')) void openRadio();
+}
 const queue = imageQueue(images, 2);
 // 网络恢复：断网期间失败的图全部作废重来（否则这一整次访问都只剩色块人形）。
 window.addEventListener('online', () => { missingImages.clear(); queue.retry(); });
@@ -342,7 +380,7 @@ selectVisibility.observe(document.documentElement, { attributes: true, attribute
 selectVisibility.observe($('hub'), { attributes: true, attributeFilter: ['data-page'] });
 queueSelectFrame();
 
-/** Phone only. Call from the tap's pointerdown, before anything else spends that gesture. */
+/** Call from the tap's pointerdown, before anything else spends that gesture. */
 function enterBattleFullscreen(): void {
   if (!document.body.classList.contains('touch')) return;
   const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
@@ -408,11 +446,14 @@ async function startGame(setup: MatchSetup): Promise<void> {
   let missing: string[];
   let render: typeof import('./render/renderer.ts');
   let musouModule: typeof import('./musou/director.ts') | null;
+  let Combat: typeof FightGame;
+  let matchNet: typeof net;
   try {
     // Online starts the instant it is ready: the cut only covers the load, it never holds a live match.
-    [missing, render, musouModule] = await withLoadTimeout(Promise.all([
+    [missing, render, musouModule, { FightGame: Combat }, matchNet] = await withLoadTimeout(Promise.all([
       preload(images, need), chunk(() => import('./render/renderer.ts')),
       setup.mode === 'musou' ? chunk(() => import('./musou/director.ts')) : null,
+      chunk(() => import('./game/game.ts')), setup.online ? chunk(() => import('./net/play.ts')) : null,
       loadKujiFont(), setup.online ? Promise.resolve() : versusHeld(),
       // 终幕 textures bake here, behind the versus screen, not in the middle of a fight.
       setup.characters.some(c => c.finale)
@@ -435,6 +476,7 @@ async function startGame(setup: MatchSetup): Promise<void> {
     wire?.close();
     return;
   }
+  net = matchNet;
   {
     const finaleSrcs = setup.characters.flatMap(c => [c.finale?.art, ...(c.finale?.props ?? [])]).filter((s): s is string => !!s);
     const keep = new Set([...srcs, ...need, ...(lite?.rest ?? []), ...finaleSrcs, ...(select.stage.image ? [select.stage.image] : [])]);
@@ -491,11 +533,11 @@ async function startGame(setup: MatchSetup): Promise<void> {
   // Lockstep plays its own sounds; a resync replay runs with them off, so nothing is heard twice.
   // A fallback mid-match turns this host into a snapshot host, so its sounds also feed the guest.
   let muted = false;
-  const hostAudio = netAudio(sfx);
+  const hostAudio = matchNet?.netAudio(sfx) ?? sfx;
   const lockSound = setup.lock ? { play: (k: Parameters<typeof sfx.play>[0], source?: number) => { if (muted) return; if (game?.netRole === 'host' || game?.netRole === 'guest') hostAudio.play(k, source); else sfx.play(k); } } : null;
   // 必杀演出：本地对局看设置；联机看握手协商结果（双方都选特写才是特写），两端必须一致（定格会改时序）。
   ultCut = setup.online ? setup.ultCut === true : ultShowPref() === 'cut';
-  game = new FightGame(setup.characters, {
+  game = new Combat(setup.characters, {
     mode: setup.mode,
     difficulty: setup.difficulty,
     controllers: setup.controllers,
@@ -509,7 +551,7 @@ async function startGame(setup: MatchSetup): Promise<void> {
     createMusou: musouModule ? g => new musouModule.MusouDirector(g, setup.musou ?? {}) : undefined,
     training: trainPrefs(),
     random: lockRng?.next,
-    audio: lockSound ?? (setup.online ? netAudio(sfx) : sfx),
+    audio: lockSound ?? hostAudio,
     netRole: setup.lock ? 'lock' : setup.online,
     finaleOk: setup.online || setup.lock ? undefined : finaleOwned,
     onHUD: updateHUD,
@@ -520,7 +562,7 @@ async function startGame(setup: MatchSetup): Promise<void> {
         // Both sides ran the match: each says it from its own seat.
         const me = setup.online === 'host' ? 0 : 1;
         const f = game.fighters[me];
-        noteEnd();
+        matchNet?.noteEnd();
         const mine = buildReport(game, me, true);
         afterMatch(game, mine, { online: true });
         showEnd(game.winnerTeam === me ? '你赢了' : '你输了',
@@ -534,7 +576,7 @@ async function startGame(setup: MatchSetup): Promise<void> {
       const guestStats = guest ? `${g.wins[1]} : ${g.wins[0]} · ${guest.data.name} 最高 ${g.maxCombo[1]} 连击 · ${g.totalHits[guest.id]} 次命中` : stats;
       const end: NetEnd = { title, stats, win: g.winnerTeam, guestStats, guestReport: buildReport(g, 1, true) };
       g.netEnd = end;
-      noteEnd();
+      matchNet?.noteEnd();
       const hostReport = buildReport(g, 0, true);
       afterMatch(g, hostReport, { online: true });
       showEnd(g.winnerTeam === 0 ? '你赢了' : g.winnerTeam === 1 ? '你输了' : title, stats, hostReport);
@@ -558,8 +600,8 @@ async function startGame(setup: MatchSetup): Promise<void> {
       }
     },
   });
-  if (setup.online && wire) {
-    beginNet(setup.online, wire, {
+  if (setup.online && wire && matchNet) {
+    matchNet.beginNet(setup.online, wire, {
       hud: updateHUD,
       banner: showBanner,
       end: (title, stats, report) => {
@@ -742,8 +784,8 @@ function frame(now: number): void {
   lastNow = now;
   document.body.classList.toggle('in-finale', game.phase === 'finale');
   if (game.musou) syncMusouAudio(game, game.musou);
-  if (game.netRole === 'lock') netLockFrame(now);
-  else if (game.netRole === 'guest') netAfter(game, now);
+  if (game.netRole === 'lock') net?.netLockFrame(now);
+  else if (game.netRole === 'guest') net?.netAfter(game, now);
   else if (game.netRole === 'host') hostTick(now);
   else game.advance(now);
   if (gap > 0 && gap < 250 && !game.paused && game.phase === 'fight') {
@@ -769,9 +811,9 @@ function frame(now: number): void {
 /** Online host: fold the guest in, step, publish. */
 function hostTick(now: number): void {
   if (!game || game.netRole !== 'host') return;
-  netBefore(game);
+  net?.netBefore(game);
   game.advance(now);
-  netAfter(game, now);
+  net?.netAfter(game, now);
 }
 
 /* A hidden tab gets no animation frames and its main-thread timers are throttled to about once a
@@ -783,10 +825,11 @@ function hostTicker(on: boolean): void {
   if (ticker || typeof Worker === 'undefined') return;
   try {
     const src = 'setInterval(() => postMessage(0), 16);';
-    ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    try { ticker = new Worker(url); } finally { URL.revokeObjectURL(url); }
     ticker.onmessage = () => {
       if (!document.hidden || !game) return;
-      if (game.netRole === 'lock') netLockFrame(performance.now());
+      if (game.netRole === 'lock') net?.netLockFrame(performance.now());
       else hostTick(performance.now());
     };
   } catch {
@@ -797,10 +840,10 @@ function hostTicker(on: boolean): void {
 /** Both sides asked: the same link carries the next match, same picks, counted up. */
 function rematchOnline(seed?: number): void {
   const setup = lastSetup;
-  if (!setup?.online) return;
+  if (!setup?.online || !net) return;
   if (hiddenRematch(setup)) { restBack(); return; }
-  const match = netEpoch() + 1;
-  const wire = keepLink();
+  const match = net.netEpoch() + 1;
+  const wire = net.keepLink();
   if (!wire) return;
   pendingLink = wire;
   void startGame({ ...setup, match, lock: setup.lock && seed !== undefined ? { seed } : setup.lock });
@@ -811,9 +854,9 @@ function hiddenRematch(setup: MatchSetup): boolean {
   const mine = setup.online ? [setup.characters[setup.online === 'host' ? 0 : 1]] : setup.characters;
   return mine.some(c => c.hidden);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) netHidden(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) net?.netHidden(); });
 // Closing or reloading the tab says bye on the reliable channel, so the other side reads 对手已离开 at once.
-window.addEventListener('pagehide', () => { if (game?.netRole) endNet(); });
+window.addEventListener('pagehide', () => { if (game?.netRole) net?.endNet(); });
 
 /** The pause overlay is up: a real pause offline, just the menu online. */
 function menuUp(): boolean {
@@ -830,7 +873,8 @@ function restBack(): void {
   hideVersus();
   abortPadEditor();
   showPauseMenu(false);
-  endNet();
+  net?.endNet();
+  net = null;
   paintConnection('battle-connection', null);
   hostTicker(false);
   pendingLink = null;
@@ -893,7 +937,7 @@ $('rematch').onclick = () => {
     return;
   }
   if (lastSetup && hiddenRematch(lastSetup)) { restBack(); return; }
-  if (game?.netRole) { netRematch(); return; }
+  if (game?.netRole) { net?.netRematch(); return; }
   if (lastSetup) void startGame(lastSetup);
 };
 $('pause').onclick = () => game?.togglePause();
@@ -1209,7 +1253,7 @@ function syncMusicUi(): void {
     const title = $('music-title');
     const name = musicTitle();
     if (title.textContent !== name) title.textContent = name;
-    const locked = stageOwnsMusic();
+    const locked = musicLocked();
     ($('music-prev') as HTMLButtonElement).disabled = locked;
     ($('music-next') as HTMLButtonElement).disabled = locked;
     const out = $('music-volume-value') as HTMLOutputElement;
@@ -1343,6 +1387,10 @@ bindSeg('set-lobby-seg', {
   get: lobbyPrefValue,
   set: value => setLobbyPref(value as LobbyPref),
 });
+bindSeg('set-battle-camera-seg', {
+  get: battleCameraPref,
+  set: value => { setBattleCameraPref(value); relayoutBattle(); },
+});
 /* 必杀演出：报幕（默认，不停顿）/ 特写（定格快切）。下一局起生效，进行中的对局不变。 */
 bindSeg('set-ult-seg', {
   get: ultShowPref,
@@ -1461,9 +1509,10 @@ window.addEventListener('focus', () => setMusicSuspended(false));
 
 document.addEventListener('pointerdown', e => {
   const t = e.target;
-  /* Start/rematch spend the tap on fullscreen. Audio unlock here would consume it first, and Chrome then rejects requestFullscreen. */
   const start = t instanceof Element ? t.closest('#start:not([aria-disabled="true"]), #lobby-quick:not([aria-disabled="true"]), #musou-start, #rematch') : null;
-  if (start && (start.id !== 'rematch' || !lastSetup || !hiddenRematch(lastSetup))) {
+  // iPad 用浏览器可见区，免得战斗手势触发 Safari 的全屏输入提示。
+  if (start && !isIPadDevice() && (start.id !== 'rematch' || !lastSetup || !hiddenRematch(lastSetup))) {
+    // Chrome requires the fullscreen request to use the gesture before audio unlock.
     enterBattleFullscreen();
     return;
   }
@@ -1549,6 +1598,7 @@ function paintStoryEntry(): void {
   $('lb-story-new').hidden = !fresh;
 }
 registerHubPage('story', storyPage);
+registerHubPage('minigames', minigamesPage(() => openRadio(hubSignal())));
 bindMusouSound((k, n, at) => sfx.musou(k, n, at));
 registerHubPage('musou', musouPage);
 bindMusou({
@@ -1581,8 +1631,7 @@ setStoryPlay(id => { sfx.unlock(); void playStage(id); });
 const storyRulesDialog = $('story-rules-dialog') as HTMLDialogElement;
 setStoryRules(() => { $('story-rules-body').innerHTML = storyRulesHtml(); openDialog(storyRulesDialog); });
 $('close-story-rules').onclick = () => storyRulesDialog.close();
-setTheatreSound((k, o) => sfx.story(k, o));
-bindStory({ fight: setup => startGame(setup), back: backToStory });
+bindStory({ fight: setup => startGame(setup), back: backToStory, sound: (kind, options) => sfx.story(kind, options) });
 onStory(paintStoryEntry);
 paintStoryEntry();
 /* 剧本预览：?story=1-03 直接演这一关（含战斗），不记进度。 */

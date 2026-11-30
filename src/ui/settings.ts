@@ -46,6 +46,15 @@ export function setUltShowPref(v: UltShow): void {
   try { localStorage.setItem(ULT_KEY, ultShow); } catch { /* private mode */ }
 }
 
+const CAMERA_KEY = 'mf-battle-camera';
+let battleCamera: 'follow' | 'fixed' = 'follow';
+try { if (localStorage.getItem(CAMERA_KEY) === 'fixed') battleCamera = 'fixed'; } catch { /* private mode */ }
+export const battleCameraPref = () => battleCamera;
+export function setBattleCameraPref(value: string): void {
+  battleCamera = value === 'fixed' ? 'fixed' : 'follow';
+  try { localStorage.setItem(CAMERA_KEY, battleCamera); } catch { /* private mode */ }
+}
+
 export function setTrainPrefs(patch: Partial<TrainPrefs>): void {
   for (const k of FLAGS) if (typeof patch[k] === 'boolean') prefs[k] = patch[k];
   try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private mode */ }

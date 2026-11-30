@@ -1,3 +1,10 @@
+import type { BandId } from '../data/bands.ts';
+
+/** Whose bandmates answer the call. The pool is derived from the roster. */
+export const MINION_BAND: BandId = 'mygo';
+/** 必杀特写把全场定格这么久，联机随状态同步。 */
+export const ULT_FREEZE = .6;
+
 export const W = 960;
 export const H = 540;
 export const FLOOR = 453;

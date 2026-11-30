@@ -4,7 +4,6 @@ import { holdUlt, inUlt } from './ult.ts';
 import { DECAY_TIMERS, dropForm, formTune, gainEnergy, makeFighter, meterCap, skillsOf } from './fighter.ts';
 import { AIR_SKILLS } from '../data/skills.ts';
 import { bandMembers, ROSTER_BY_ID } from '../data/characters.ts';
-import type { BandId } from '../data/bands.ts';
 import { advanceAnim } from './animState.ts';
 import { dreadMul, easeSealSwells, effectSettled, ESCAPE_INVULN, rainbowRoll, stepHeart, stepProjectiles, updateAttack } from './combat.ts';
 import { addMod, atkMul, clearMod, has, jumpMul, moveSign, regenPerSec, speedMul, tickMods } from './mods.ts';
@@ -12,13 +11,15 @@ import { endFollow, followLeader, settleRootMark, tickStatus } from './status.ts
 import { CAST_WATCHERS, SCRIPTS, STEP_WATCHERS } from './scripts.ts';
 import { stepAI, noteCast } from './ai.ts';
 import { beginDomain as openDomain, stepDomains, type Domain } from './domains.ts';
-import { COMBO_DECAY, COMBO_ESCAPE, CONTROLS, FLOOR, GRAVITY, INPUT_BUFFER, PARRY_WHIFF_LOCK, PARRY_WINDOW, SIDE, STEP, X_MAX, X_MIN, clamp } from './constants.ts';
+import { COMBO_DECAY, COMBO_ESCAPE, CONTROLS, FLOOR, GRAVITY, INPUT_BUFFER, MINION_BAND, PARRY_WHIFF_LOCK, PARRY_WINDOW, SIDE, STEP, ULT_FREEZE, X_MAX, X_MIN, clamp } from './constants.ts';
+export { MINION_BAND, ULT_FREEZE } from './constants.ts';
 import { clipFor } from '../render/clips.ts';
 import type { MusouDirector } from '../musou/director.ts';
+import type { CardDirector } from '../cards/director.ts';
 
 /* Fixed-step arcade simulation. This module never touches the DOM or a canvas; it emits effects as data. */
 
-export type Mode = 'cpu' | 'training' | 'team' | 'challenge' | 'musou';
+export type Mode = 'cpu' | 'training' | 'team' | 'challenge' | 'musou' | 'card';
 export type Phase = 'intro' | 'fight' | 'finale' | 'roundend' | 'finished';
 
 /** 终幕: how long the cut-in holds the match (s), how long a press is ignored after it starts
@@ -81,8 +82,6 @@ function inputLocked(f: Fighter): boolean {
 const DODGE_TIME = .28, DODGE_INVULN = .16, DODGE_CD = 1.2;
 /** Back-dodge covers 35% of the stage, enough to clear key skills. */
 const DODGE_SPEED = (X_MAX - X_MIN) * .35 / DODGE_TIME;
-/** 必杀演出「特写」：主角色放 L 时全场冻住这么久，画面上演 ui/ultCut.ts。走 hitstop，联机随状态同步。 */
-export const ULT_FREEZE = .6;
 /** 狂化连招: three ground jabs inside the window arm the next press as the heavy, so mashing J keeps looping. */
 const FRENZY_CHAIN_JABS = 3;
 const FRENZY_CHAIN_WINDOW = .6;
@@ -96,9 +95,6 @@ const APPARATUS_CD = 10;
 const APPARATUS_SLOT = 3;
 /** The device is frailer than the other summons, which keep MINION_HP_RATIO. */
 const APPARATUS_HP_RATIO = .05;
-/** Whose bandmates answer the call. The pool itself derives from the band at cast time
- *  (bandMembers minus the caller), so the roster stays the single place members are listed. */
-export const MINION_BAND: BandId = 'mygo';
 /** 录音: the window the master's actions are captured for, how hard the echo hits, and the fade after the replay. */
 export const RECORD_TIME = 3.5;
 const ECHO_DMG = .5;
@@ -222,6 +218,8 @@ export interface GameOptions {
   ultFreeze?: boolean;
   /** 音浪无双的导演随开演加载，普通对局不需要它。 */
   createMusou?(game: FightGame): MusouDirector;
+  /** 卡牌模式的导演（开发入口加载）：卡牌负责结算，引擎只负责演出。 */
+  createCard?(game: FightGame): CardDirector;
   onHUD?(g: FightGame): void;
   onBanner?(title: string, sub: string): void;
   onEnd?(title: string, stats: string): void;
@@ -353,6 +351,8 @@ export class FightGame {
 
   /** 音浪无双模式导演实例；非无双模式为 null。 */
   musou: MusouDirector | null = null;
+  /** 卡牌模式导演实例；非卡牌模式为 null。 */
+  card: CardDirector | null = null;
   private accumulator = 0;
   private lastFrame = 0;
   private uiClock = 0;
@@ -434,11 +434,13 @@ export class FightGame {
     // 剧情闯关的二打一也走 team：我方两人照 2V2 站位，对面一人站在 2V2 的前排。
     // 一打二（allies 1）照无尽激战站位：我方一人在左，对面两人在右。
     const spawn = this.mode === 'musou' ? [{ x: 240, facing: 1 as const, team: 0, controller: 0 as number | null }]
+      // 卡牌模式：只放我方一人（敌人由导演按阵位摆），谁都不接键盘。
+      : this.mode === 'card' ? [{ x: 210, facing: 1 as const, team: 0, controller: null as number | null }]
       : this.mode === 'team' ? (this.characters.length === 3 ? (this.options.allies === 1 ? CHALLENGE_SPAWN : TEAM_SPAWN.slice(0, 3)) : TEAM_SPAWN)
       : this.mode === 'challenge' ? (this.characters.length === 2 ? DUO_SPAWN : CHALLENGE_SPAWN)
       : DUO_SPAWN;
     const controls = this.options.controllers;
-    const cast = this.mode === 'musou' ? this.characters.slice(0, 1) : this.characters;
+    const cast = this.mode === 'musou' || this.mode === 'card' ? this.characters.slice(0, 1) : this.characters;
     this.fighters = cast.map((d, i) => {
       const f = makeFighter(d, i, {
         ...spawn[i],
@@ -485,7 +487,14 @@ export class FightGame {
     this.hitstop = 0;
     this.timeStop = null;
     this.keys.clear();
-    if (this.mode === 'musou') {
+    this.card = null;
+    if (this.mode === 'card') {
+      this.phase = 'fight';
+      this.phaseTime = 0;
+      this.musou = null;
+      if (!this.options.createCard) throw new Error('Card mode needs a director');
+      this.card = this.options.createCard(this);
+    } else if (this.mode === 'musou') {
       this.phase = 'fight';
       this.phaseTime = 0;
       if (!this.options.createMusou) throw new Error('Musou needs a director');
@@ -506,7 +515,7 @@ export class FightGame {
     const delta = Math.min((nowMs - this.lastFrame) / 1000, .05);
     this.lastFrame = nowMs;
     // 音浪无双的慢动作收尾：模拟时间按导演给的倍率走（画面、音乐照常）。
-    this.accumulator += delta * (this.musou?.timeScale ?? 1);
+    this.accumulator += delta * (this.musou?.timeScale ?? this.card?.timeScale ?? 1);
     while (this.accumulator >= STEP) {
       this.step(STEP);
       this.accumulator -= STEP;
@@ -592,6 +601,8 @@ export class FightGame {
     return e;
   }
   text(text: string, x: number, y: number, color = '#fff', life = .65, size = 22): void {
+    // 卡牌模式：飘字只显示卡牌结算的结果，引擎自己的伤害数字、状态字一律不出（导演说话时放行）。
+    if (this.card && !this.card.speaking) return;
     this.texts.push({ text, x, y, color, life, max: life, size });
     this.onFx?.(['t', text, x, y, color, life, size]);
   }
@@ -887,8 +898,9 @@ export class FightGame {
       return;
     }
 
-    if (this.mode !== 'training' && this.mode !== 'musou') this.time -= dt;
-    stepAI(this, dt);
+    if (this.mode !== 'training' && this.mode !== 'musou' && this.mode !== 'card') this.time -= dt;
+    // 卡牌模式：谁出手由导演决定，人机大脑不跑。
+    if (this.mode !== 'card') stepAI(this, dt);
     this.stepEchos(dt);
     stepDomains(this, dt);
     for (const f of this.fighters) this.stepFighter(f, dt);
@@ -922,6 +934,9 @@ export class FightGame {
         this.trainCalm.set(f, calm);
         if (calm >= 1 && f.hp < f.data.hp) f.hp = f.data.hp;
       }
+    } else if (this.mode === 'card' && this.card) {
+      // 卡牌模式：胜负由卡牌结算决定，引擎不判回合。
+      this.card.step(this, dt);
     } else if (!this.teamAlive(0) || !this.teamAlive(1) || this.time <= 0) {
       this.endRound();
     }

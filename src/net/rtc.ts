@@ -142,13 +142,16 @@ export function sealCandidates(sdp: string, seen: readonly string[]): string {
 }
 
 /** Data frames arrive as strings, or as binary when binaryType is blob / arraybuffer. */
+const MAX_FRAME = 256 * 1024; // A reliable lockstep resync can exceed the normal SCTP packet budget.
+const MAX_QUEUED_FRAMES = 64;
+
 export async function decodeFrame(data: unknown): Promise<Record<string, unknown> | null> {
   try {
     let text: string | null = null;
-    if (typeof data === 'string') text = data;
-    else if (data instanceof ArrayBuffer) text = new TextDecoder().decode(data);
-    else if (ArrayBuffer.isView(data)) text = new TextDecoder().decode(data);
-    else if (typeof Blob !== 'undefined' && data instanceof Blob) text = await data.text();
+    if (typeof data === 'string' && data.length <= MAX_FRAME) text = data;
+    else if ((data instanceof ArrayBuffer || ArrayBuffer.isView(data)) && data.byteLength <= MAX_FRAME) {
+      text = new TextDecoder().decode(data);
+    } else if (typeof Blob !== 'undefined' && data instanceof Blob && data.size <= MAX_FRAME) text = await data.text();
     if (text == null) return null;
     const msg = JSON.parse(text) as unknown;
     return msg && typeof msg === 'object' && !Array.isArray(msg) ? msg as Record<string, unknown> : null;
@@ -316,11 +319,22 @@ export class Link {
   }
 
   private async takeFrame(kind: 'rel' | 'fast', data: unknown): Promise<void> {
+    if (this.downed) return;
     const msg = await decodeFrame(data);
-    if (!msg) return;
+    if (!msg || this.downed) return;
     const fn = kind === 'rel' ? this.relHandler : this.fastHandler;
-    if (fn) fn(msg);
-    else (kind === 'rel' ? this.relQueue : this.fastQueue).push(msg);
+    if (fn) { this.dispatch(fn, msg); return; }
+    const queue = kind === 'rel' ? this.relQueue : this.fastQueue;
+    if (queue.length >= MAX_QUEUED_FRAMES) {
+      if (kind === 'rel') { this.down(); this.close(); return; }
+      queue.shift();
+    }
+    queue.push(msg);
+  }
+
+  private dispatch(fn: (msg: Record<string, unknown>) => void, msg: Record<string, unknown>): void {
+    if (this.downed) return;
+    try { fn(msg); } catch { this.down(); this.close(); }
   }
 
   ready(signal?: AbortSignal): Promise<void> {
@@ -347,13 +361,13 @@ export class Link {
 
   onRel(fn: (msg: Record<string, unknown>) => void): void {
     this.relHandler = fn;
-    for (const msg of this.relQueue) fn(msg);
+    for (const msg of this.relQueue) this.dispatch(fn, msg);
     this.relQueue.length = 0;
   }
 
   onFast(fn: (msg: Record<string, unknown>) => void): void {
     this.fastHandler = fn;
-    for (const msg of this.fastQueue) fn(msg);
+    for (const msg of this.fastQueue) this.dispatch(fn, msg);
     this.fastQueue.length = 0;
   }
 
@@ -381,6 +395,7 @@ export class Link {
   }
 
   sendRel(msg: unknown): void {
+    if (this.downed) return;
     this.relOut.push(JSON.stringify(msg));
     this.flushOut();
   }
@@ -421,6 +436,9 @@ export class Link {
   private down(): void {
     if (this.downed) return;
     this.downed = true;
+    this.relQueue.length = 0;
+    this.fastQueue.length = 0;
+    this.relOut.length = 0;
     this.downHandler?.();
     this.deadWait?.();
   }

@@ -13,6 +13,9 @@ id_rsa
 id_ed25519
 credentials.json
 secrets.json
+.aws/
+.npmrc
+.yarnrc.yml
 .DS_Store
 Thumbs.db
 *.log

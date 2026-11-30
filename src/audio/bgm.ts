@@ -22,6 +22,15 @@ const TRACKS: readonly { src: string; title: string; from?: string }[] = [
   { src: '/bgm/钢铁之诗.m4a', title: '钢铁之诗' },
   { src: '/bgm/黑色剧场序曲.m4a', title: '黑色剧场序曲' },
 ];
+const RADIO_TRACKS = {
+  menu: { src: '/bgm/midnight-radio-menu.m4a', title: 'Midnight Radio' },
+  battle: { src: '/bgm/midnight-radio-battle.m4a', title: 'Acid-Jazz Combat Battle Remix' },
+};
+type RadioScene = keyof typeof RADIO_TRACKS;
+type ModeMusic = { resumeAt: number } & (
+  | { kind: 'stage'; track: number; paused: boolean }
+  | { kind: 'radio'; scene: RadioScene; menuAt: number }
+);
 const ORDERS = ['seq', 'shuffle', 'one'] as const;
 export type MusicOrder = (typeof ORDERS)[number];
 const STORE_KEY = 'moefighters.bgm';
@@ -191,8 +200,8 @@ let decoding = false;
 let bufferFetch: AbortController | null = null;
 let bufferBroken = false;
 let ctxBroken = false;
-/** 音浪无双接管曲目时的记账（见文件末尾 stageTake）。放在这里：模块初始化期间 startSrc 就可能读到它。 */
-let stageLock: { index: number; offset: number; paused: boolean } | null = null;
+/* 模式接管时只换实际音源，普通播放列表的下标继续留在 index。 */
+let modeMusic: ModeMusic | null = null;
 let src: AudioBufferSourceNode | null = null;
 /* src 从 offset 秒起播；停的时候把已播时长并回 offset，续播就接在原地。 */
 let offset = 0;
@@ -221,7 +230,7 @@ export function onMusicChange(fn: () => void): () => void {
 
 function save(): void {
   notify();
-  try { openStorage('localStorage')?.setItem(STORE_KEY, prefsJson(enabled, volume, { order, index: stageLock?.index ?? index, fight: fightShuffleOn })); }
+  try { openStorage('localStorage')?.setItem(STORE_KEY, prefsJson(enabled, volume, { order, index, fight: fightShuffleOn })); }
   catch { /* 隐私模式等存不进：这一页的内存状态照旧 */ }
 }
 
@@ -311,7 +320,7 @@ function scheduleWarm(): void {
 
 function tryWarm(): void {
   warmTimer = 0;
-  if (!enabled || pageSuspended || theatreOpen || stageLock || !buffer) return;
+  if (!enabled || pageSuspended || theatreOpen || modeMusic || !buffer) return;
   if (held || imagesBusy()) { scheduleWarm(); return; }
   if (!shouldWarmNext({ order, held: false, busy: false, slow: prefetchSlow(), haveBuffer: true })) return;
   const next = nextPlanned();
@@ -329,17 +338,21 @@ function tryWarm(): void {
     .finally(() => { if (warmAbort === ctrl) warmAbort = null; });
 }
 
+function playbackTrack(): MusicTrack {
+  return modeMusic?.kind === 'radio' ? RADIO_TRACKS[modeMusic.scene] : TRACKS[musicIndex()];
+}
+
 function ensureBuffer(): void {
   if (buffer || decoding || bufferBroken || held || !ctx) return;
   decoding = true;
   const gen = loadGen;
-  const cached = warmBytes?.index === index ? warmBytes.buf : null;
+  const cached = modeMusic?.kind !== 'radio' && warmBytes?.index === musicIndex() ? warmBytes.buf : null;
   if (cached) warmBytes = null;
   const ctrl = cached ? null : new AbortController();
   bufferFetch = ctrl;
   const job = cached
     ? Promise.resolve(cached)
-    : fetch(assetUrl(TRACKS[index].src), { signal: ctrl!.signal }).then(r => { if (!r.ok) throw new Error('bgm fetch ' + r.status); return r.arrayBuffer(); });
+    : fetch(assetUrl(playbackTrack().src), { signal: ctrl!.signal }).then(r => { if (!r.ok) throw new Error('bgm fetch ' + r.status); return r.arrayBuffer(); });
   job
     .then(ab => gen === loadGen ? ctx!.decodeAudioData(ab) : null)
     .then(decoded => {
@@ -361,7 +374,7 @@ function startSrc(): void {
   if (src || !ctx || !gain || !buffer) return;
   const s = ctx.createBufferSource();
   s.buffer = buffer;
-  s.loop = order === 'one' || !!stageLock;
+  s.loop = order === 'one' || musicLocked();
   s.connect(gain);
   s.onended = () => {
     if (src !== s) return;
@@ -370,7 +383,7 @@ function startSrc(): void {
     src = null;
     /* 单曲循环时 onended 只可能是被系统掐断。顺序和随机播到结尾才换曲，中途掐断从原处续上。 */
     const finished = duration > 0 && played >= duration - 0.05;
-    if (!finished || order === 'one' || stageLock) {
+    if (!finished || s.loop) {
       offset = duration > 0 ? played % duration : 0;
       sync();
       return;
@@ -417,7 +430,7 @@ function cutTrack(at = 0): void {
   loadGen++;
   bufferFetch?.abort();
   planned = null;
-  if (warmBytes?.index !== index) warmBytes = null;
+  if (warmBytes?.index !== musicIndex()) warmBytes = null;
   abortWarm();
   clearWarmTimer();
   dropSrc();
@@ -427,7 +440,7 @@ function cutTrack(at = 0): void {
 
 /* 唯一的状态汇合点：开关开着、页面在前台且剧场关闭时才放音乐。 */
 function sync(): void {
-  if (!enabled || pageSuspended || theatreOpen || stageLock?.paused) { stopSrc(); return; }
+  if (!enabled || pageSuspended || theatreOpen || (modeMusic?.kind === 'stage' && modeMusic.paused)) { stopSrc(); return; }
   const c = ensureCtx();
   if (!c) return;
   void c.resume().catch(() => { /* 低电量模式等会把 ctx 挂起：借下一次手势的 pokeMusic 重试 */ });
@@ -444,7 +457,7 @@ export function musicVolume(): number {
 }
 
 function rollShuffleStart(): void {
-  if (startRolled || !enabled || order !== 'shuffle' || stageLock) return;
+  if (startRolled || !enabled || order !== 'shuffle' || modeMusic) return;
   startRolled = true;
   index = shuffleStartIndex(TRACKS.length, n => Math.floor(Math.random() * n));
   offset = 0;
@@ -476,17 +489,17 @@ export function musicOrder(): MusicOrder {
 }
 
 export function musicTitle(): string {
-  return TRACKS[index].title;
+  return playbackTrack().title;
 }
 
 export function setMusicOrder(next: MusicOrder): void {
   order = next;
   save();
-  if (src) src.loop = order === 'one' || !!stageLock;
+  if (src) src.loop = order === 'one' || musicLocked();
 }
 
 export function stepMusic(dir: -1 | 1): void {
-  if (stageLock) return;
+  if (modeMusic) return;
   index = stepTrack(index, dir, TRACKS.length);
   cutTrack();
 }
@@ -502,7 +515,7 @@ export function setFightShuffle(on: boolean): void {
 
 /** 开打时换一首。不是随机播放，或这项关着，就保持当前曲。 */
 export function shuffleFightTrack(): void {
-  if (!shouldShuffleOnFight(order, fightShuffleOn)) return;
+  if (modeMusic || !shouldShuffleOnFight(order, fightShuffleOn)) return;
   const next = nextTrack('shuffle', index, TRACKS.length, n => Math.floor(Math.random() * n));
   if (next === index) return;
   index = next;
@@ -582,22 +595,29 @@ scheduleSilent();
 
 export interface MusicTrack { title: string; from?: string; src: string }
 export function musicTracks(): readonly MusicTrack[] { return TRACKS; }
-export function musicIndex(): number { return index; }
-/** 已经在出声（不是还在下载解码）。 */
-export function musicPlaying(): boolean { return !!src; }
+export function musicIndex(): number { return modeMusic?.kind === 'stage' ? modeMusic.track : index; }
+/** 音乐库当前曲已在出声。 */
+export function musicPlaying(): boolean { return modeMusic?.kind !== 'radio' && !!src; }
 /** 开着但还没出声：在下载或解码。下载失败时为 false。 */
-export function musicLoading(): boolean { return enabled && !src && !bufferBroken && !pageSuspended && !theatreOpen && !stageLock?.paused; }
+export function musicLoading(): boolean {
+  if (modeMusic?.kind === 'radio' || (modeMusic?.kind === 'stage' && modeMusic.paused)) return false;
+  return enabled && !src && !bufferBroken && !pageSuspended && !theatreOpen;
+}
 
 /** 点列表里的某一首：换过去并保证音乐是开的。点正在放的那首不打断。 */
 export function playTrack(i: number): void {
-  if (stageLock || !Number.isInteger(i) || i < 0 || i >= TRACKS.length) return;
+  if (modeMusic || !Number.isInteger(i) || i < 0 || i >= TRACKS.length) return;
   if (i !== index) { index = i; cutTrack(); }
   if (!enabled) setMusicEnabled(true);
   else pokeMusic();
 }
 
-/** 当前播放进度（秒）和总长；还没解码完返回 null。 */
+/** 音乐库当前曲的播放进度（秒）和总长。 */
 export function musicPosition(): { t: number; d: number } | null {
+  return modeMusic?.kind === 'radio' ? null : playbackPosition();
+}
+
+function playbackPosition(): { t: number; d: number } | null {
   if (!buffer) return null;
   const d = buffer.duration;
   const t = src && ctx ? (ctx.currentTime - startedAt + offset) % d : offset % d;
@@ -627,7 +647,7 @@ export function musicLevel(): number {
 
 /** 跳到第 t 秒。还没解码完就忽略。 */
 export function seekMusic(t: number): void {
-  if (stageLock || !buffer || !Number.isFinite(t)) return;
+  if (modeMusic || !buffer || !Number.isFinite(t)) return;
   const d = buffer.duration;
   const was = !!src;
   dropSrc();
@@ -636,34 +656,52 @@ export function seekMusic(t: number): void {
   notify();
 }
 
-/* 音浪无双按导演指令换曲，离开后从进入前的位置续播。 */
-export function stageOwnsMusic(): boolean { return !!stageLock; }
+/* 模式独占同一个音源，退出时从进入前的位置续播普通曲目。 */
+export function musicLocked(): boolean { return modeMusic !== null; }
 
-export function stageTake(i: number): void {
-  if (!Number.isInteger(i) || i < 0 || i >= TRACKS.length) return;
-  if (!stageLock) stageLock = { index, offset: musicPosition()?.t ?? offset, paused: false };
+function switchModeMusic(next: ModeMusic | null, at: number): void {
+  const before = playbackTrack();
+  modeMusic = next;
   abortWarm();
   clearWarmTimer();
-  if (i !== index || bufferBroken) { index = i; cutTrack(); }
-  else { dropSrc(); offset = 0; }
-  if (enabled) pokeMusic();
+  if (playbackTrack() !== before || bufferBroken) { cutTrack(at); return; }
+  dropSrc();
+  offset = at;
+  sync();
   notify();
 }
+
+function playlistResumeAt(): number {
+  return modeMusic?.resumeAt ?? playbackPosition()?.t ?? offset;
+}
+
+export function setRadioMusic(scene: RadioScene | null): void {
+  const radio = modeMusic?.kind === 'radio' ? modeMusic : null;
+  if (scene === null) {
+    if (radio) switchModeMusic(null, radio.resumeAt);
+    return;
+  }
+  if (radio?.scene === scene) return;
+  const menuAt = radio?.scene === 'menu' ? playbackPosition()?.t ?? offset : radio?.menuAt ?? 0;
+  switchModeMusic({ kind: 'radio', scene, menuAt, resumeAt: playlistResumeAt() }, scene === 'menu' ? menuAt : 0);
+}
+
+export function stageTake(i: number): void {
+  if (!Number.isInteger(i) || i < 0 || i >= TRACKS.length || modeMusic?.kind === 'radio') return;
+  switchModeMusic({ kind: 'stage', track: i, resumeAt: playlistResumeAt(), paused: modeMusic?.paused ?? false }, 0);
+  if (enabled) pokeMusic();
+}
 export function stagePause(paused: boolean): void {
-  if (!stageLock || stageLock.paused === paused) return;
-  stageLock.paused = paused;
+  if (modeMusic?.kind !== 'stage' || modeMusic.paused === paused) return;
+  modeMusic.paused = paused;
   sync();
 }
 export function stageRelease(): void {
-  if (!stageLock) return;
-  const prev = stageLock;
-  stageLock = null;
-  if (prev.index !== index) { index = prev.index; cutTrack(prev.offset); }
-  else { dropSrc(); offset = prev.offset; sync(); notify(); }
+  if (modeMusic?.kind === 'stage') switchModeMusic(null, modeMusic.resumeAt);
 }
 /** 音浪无双的拍点时钟。 */
 export function stagePosition(): number | null {
-  return stageLock && src && ctx?.state === 'running' ? musicPosition()?.t ?? null : null;
+  return modeMusic?.kind === 'stage' && src && ctx?.state === 'running' ? playbackPosition()?.t ?? null : null;
 }
 /** 声音从排进去到真正从喇叭出来的延迟（秒），踩拍判定往后挪这么多。 */
 export function musicLatency(): number {

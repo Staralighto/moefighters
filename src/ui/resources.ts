@@ -13,6 +13,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const GROUPS: [string, string][] = [
   ['sprites', '角色动作'], ['bgm', '音乐'], ['portraits', '立绘'], ['avatars', '头像'], ['stages', '舞台'], ['finale', '终幕图'],
   ['assets', '程序'], ['albums', '乐队封面'], ['frames', '头像框'], ['fonts', '字体'], ['icons', '按键图标'], ['sfx', '音效'],
+  ['musou', '音浪无双'], ['cards', '午夜电台'], ['story', '剧情'],
 ];
 const LABEL = new Map(GROUPS);
 const TIP: Record<Mode, string> = {

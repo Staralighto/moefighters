@@ -1413,12 +1413,12 @@ body.touch.stage-fill.in-battle .timer { min-width: calc(88px * var(--hud, 1)); 
 body.touch.stage-fill.in-battle .timer small { font-size: calc(11px * var(--hud, 1)); }
 body.touch.stage-fill.in-battle .timer b { font-size: calc(40px * var(--hud, 1)); }
 
-/* 比 16:9 高的横向盒子（平板横屏、16:10 桌面宽屏、转屏的方屏）：画面完整，不拉伸、不补虚化边。
-   battleFrame 把画面放到 HUD 正下方，上条是血条，下条是按键台；两条都是站点底色，只用发丝线和画面分开。
-   摇杆和技能键仍贴盒子右下角和左下，自然落在按键台上，台不够高时才叠到画面的地面上，跟手机横屏一样。 */
+/* 固定全景和原有方屏按键台都显示完整画面。上下空余使用站点底色，触控键贴底，按键台太矮时允许叠在画面上。 */
 body.stage-deck.in-battle .arena { background: var(--bg); }
 body.stage-deck.in-battle .arena canvas { box-shadow: 0 -1px 0 var(--line), 0 1px 0 var(--line); }
-/* 方屏里 HUD 跟着画面一起下移（--deck-shift 由 touchLayout 写），血条始终贴在画面上沿。 */
+/* 暂停菜单的焦点恢复也不能滚动固定画框。 */
+body.stage-fixed.in-battle .arena { overflow: clip; }
+/* 方屏里 HUD 随画面下移。固定全景的 --deck-shift 等于画布上沿，HUD 叠在画布里面。 */
 body.stage-deck.in-battle .hud { translate: 0 var(--deck-shift, 0px); }
 body.pad-split .battle-top #fullscreen { display: inline-flex; }
 /* 竖屏触屏：竞技场下面再放一块同比例的按键板（960:540，又宽又矮，cqw = 板宽的 1%）。
@@ -3827,6 +3827,7 @@ body.touch .al-tile[data-state="clear"]:hover .al-art::after { translate: -120% 
 
   /* ---- 备战三页：后台页同一个壳。返回回到大厅；导航九站分「备战」「后台」两组。 ---- */
   :where(html.lobby-mode) .hub-bar .hub-back::after { content: "大厅"; }
+  :where(html.lobby-mode .hub[data-page="musou"]) .hub-bar .hub-back::after { content: "小游戏"; }
   /* 横屏：返回键只留箭头（页名就在旁边，说明这是哪），长度保持原来带字时的 76 × 40 实心长条，好按。弹窗开着时整条导航带浮在弹窗上（ui/layerBack.ts 的 .layer-bar）。 */
   :where(html.ph-land) .hub-bar .hub-back { justify-content: center; width: 76px; padding: 0; }
   :where(html.ph-land) .hub-bar .hub-back::after { content: none; }
@@ -4042,7 +4043,7 @@ body.touch .al-tile[data-state="clear"]:hover .al-art::after { translate: -120% 
   .bs-modes .bs-tile { min-height: 104px; }
 }
 
-/* 大厅：作战卡右边双叠卡（上：剧情，下：音浪无双），不撑大 400×311 入口群。 */
+/* 大厅：作战卡右边双叠卡（上：剧情，下：小游戏），不撑大 400×311 入口群。 */
   :where(html.lobby-mode) .lb-top { display: block; position: relative; transform-style: flat; }
   :where(html.lobby-mode) .lb-top .lb-battle { height: 100%; padding-right: 112px; }
   :where(html.lobby-mode) .lb-ext { position: absolute; z-index: 2; right: -16px; top: -10px; bottom: 6px; width: 112px; display: grid; grid-template-rows: 1fr 1fr; gap: 6px;
@@ -4050,12 +4051,12 @@ body.touch .al-tile[data-state="clear"]:hover .al-art::after { translate: -120% 
   :where(html.lobby-mode) .lb-ext .lb-slab { position: relative; display: grid; align-content: end; padding: 6px 14px 7px 14px; }
   :where(html.lobby-mode) .lb-deck .lb-ext .lb-slab:is(:active, .pressing) { filter: brightness(1.15); }
   :where(html.lobby-mode) .lb-story::before { background: linear-gradient(160deg, rgb(255 59 127 / 22%), transparent 55%), rgb(14 18 33 / 96%); box-shadow: inset 0 0 0 1px var(--line); }
-  :where(html.lobby-mode) .lb-musou::before { background: linear-gradient(160deg, rgb(63 240 255 / 20%), transparent 58%), rgb(14 18 33 / 96%); box-shadow: inset 0 0 0 1px var(--line); }
+  :where(html.lobby-mode) .lb-minigames::before { background: linear-gradient(160deg, rgb(63 240 255 / 20%), transparent 58%), rgb(14 18 33 / 96%); box-shadow: inset 0 0 0 1px var(--line); }
   :where(html.lobby-mode) .lb-ext .lb-slab::after { display: none; }
   :where(html.lobby-mode) .lb-ext .lb-en { position: absolute; left: 14px; top: 6px; font-size: 7.5px; letter-spacing: .16em; }
   :where(html.lobby-mode) .lb-ext small { margin-top: 2px; font: 900 9.5px/1.15 var(--font-head); letter-spacing: .04em; white-space: nowrap; }
   :where(html.lobby-mode) .lb-story b { margin-top: 1px; font: 800 14px/1 var(--font-num); letter-spacing: 0; white-space: nowrap; }
-  :where(html.lobby-mode) .lb-musou b { margin-top: 2px; font: 900 14px/1.05 var(--font-head); letter-spacing: .04em; color: var(--cyan-ink); white-space: nowrap; }
+  :where(html.lobby-mode) .lb-minigames b { margin-top: 2px; font: 900 14px/1.05 var(--font-head); letter-spacing: .04em; color: var(--cyan-ink); white-space: nowrap; }
   :where(html.lobby-mode) .lb-st-bar { display: block; height: 3px; margin-top: 4px; margin-right: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
   :where(html.lobby-mode) .lb-st-bar i { display: block; height: 100%; width: calc(var(--k, 0) * 100%); background: var(--brand); border-radius: 2px; }
   :where(html.lobby-mode) .lb-story .lb-dot:not([hidden]) { left: auto; right: 10px; top: -4px; min-width: 10px; width: 10px; height: 10px; padding: 0; }
@@ -4063,6 +4064,86 @@ body.touch .al-tile[data-state="clear"]:hover .al-art::after { translate: -120% 
 /* 巡演导航：站多了放不下时整条路线横向拖动。 */
 .hn-panel { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .hn-stops { min-width: calc(var(--stops, 6) * 68px); }
+
+/* ---- 小游戏：横向巡演海报。粉色切片在方形封面背后，轨道两端都有停靠位。 ---- */
+.hub[data-page="minigames"] {
+  background: radial-gradient(circle, var(--wash) 1px, transparent 1.4px) 0 0 / 18px 18px,
+    linear-gradient(153deg, var(--well) 42%, var(--bg) 42% 78%, var(--well) 78%);
+}
+.hub[data-page="minigames"] .hub-scroll { min-height: 0; }
+.hub-page[data-page="minigames"] {
+  --mg-gutter: max(clamp(24px, 8vw, 132px), env(safe-area-inset-left, 0px));
+  --mg-cover: clamp(102px, min(34vw, calc(var(--app-h, 100vh) - 146px)), 390px);
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: none;
+  padding: 0 0 max(12px, env(safe-area-inset-bottom, 0px));
+}
+.mg-rail {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  align-items: stretch;
+  gap: clamp(32px, 4.5vw, 64px);
+  padding-inline-start: var(--mg-gutter);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  user-select: none;
+}
+.mg-rail.dragging, .mg-rail.dragging .mg-game { cursor: grabbing; }
+.mg-slide {
+  flex: 0 0 auto;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  padding-block: 20px;
+}
+/* 末张补足视口宽，给拖动和键盘定位留出空间。 */
+.mg-slide:last-child { min-width: 100%; }
+.mg-game {
+  display: flex;
+  align-items: center;
+  gap: clamp(22px, 4vw, 60px);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  text-align: left;
+}
+.mg-game:hover, .mg-game:active { background: none; box-shadow: none; transform: none; }
+.mg-art { position: relative; isolation: isolate; flex: none; display: block; width: var(--mg-cover); aspect-ratio: 1; }
+.mg-art::before, .mg-art::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+.mg-art::before {
+  top: -6%; right: -5%; bottom: 9%; left: -9%;
+  background: var(--brand);
+  clip-path: polygon(0 20%, 100% 0, 94% 74%, 8% 100%);
+}
+.mg-art::after {
+  right: -9%; bottom: -6%; width: 70%; height: 36%;
+  background: repeating-linear-gradient(-49deg, transparent 0 5px, var(--brand) 5px 7px);
+  clip-path: polygon(22% 0, 100% 14%, 75% 100%, 0 82%);
+}
+[data-game="radio"] .mg-art::before { clip-path: polygon(13% 0, 100% 17%, 79% 89%, 0 100%); }
+[data-game="radio"] .mg-art::after { clip-path: polygon(0 16%, 76% 0, 100% 75%, 24% 100%); }
+.mg-cover { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 14px 26px var(--shade); }
+.mg-info { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.mg-en { color: var(--brand-ink); font: 700 12px/1.2 var(--font-display); letter-spacing: .17em; text-transform: uppercase; }
+.mg-info b { font: 900 clamp(24px, 4.3vw, 62px)/1.08 var(--font-head); white-space: nowrap; }
+.mg-genre { color: var(--muted); font-weight: 700; }
+.mg-action { display: inline-flex; align-items: center; gap: 10px; margin-top: 12px; padding: 7px 0; border-bottom: 1px solid var(--brand-ink); font-weight: 800; }
+.mg-game:is(:hover, :focus-visible) .mg-action { color: var(--brand-ink); }
+.mg-action .btn-icon { display: block; width: 18px; height: 18px; rotate: 180deg; }
+@media (max-aspect-ratio: 4 / 3) {
+  .hub-page[data-page="minigames"] { --mg-cover: min(58vw, 390px); }
+  .mg-game { flex-direction: column; align-items: flex-start; }
+}
 
 /* ---- 选关地图 ---- */
 .hub[data-page="story"] { background: var(--well); }

@@ -10,6 +10,7 @@ Run from the repo root: python -P scripts/pack-toy.py
 """
 import hashlib
 import json, os, re, subprocess, zipfile
+from tempfile import TemporaryDirectory
 
 root, cap = "dist", 50 * 1024 * 1024
 out = os.path.join("\u7d20\u6750", "moefighters-toy.zip")
@@ -17,7 +18,7 @@ out = os.path.join("\u7d20\u6750", "moefighters-toy.zip")
 TOY_BGM_BITRATE = "64k"
 # Most aggressive libwebp quality. Alpha stays lossless so the cutout edge does not fringe.
 TOY_PORTRAIT_Q = 1
-PNG_WEBP = ("sprites/", "stages/", "avatars/", "finale/", "musou/")
+PNG_WEBP = ("sprites/", "stages/", "avatars/", "finale/", "musou/", "cards/poses/")
 TOY_CACHE = os.path.join("\u7d20\u6750", ".toy-cache")
 
 def cache_path(path, recipe, ext):
@@ -52,8 +53,7 @@ def file_stat(path):
         data = fh.read()
     return os.path.getsize(path), hashlib.sha256(data).hexdigest()[:8]
 
-def main():
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+def pack(out):
     html = open(os.path.join(root, "index.html"), encoding="utf-8").read()
     if re.findall(r"""(?:href|src)=["']/(?!/)""", html) or "./assets/" not in html:
         raise SystemExit("dist/index.html still has site-root urls")
@@ -193,6 +193,15 @@ def main():
         raise SystemExit("over 50MiB: " + str(size))
     print(n, len(dropped_pngs), size, bgm_from, bgm_to, portrait_from, portrait_to)
     print("toy cache:", hits, "hit /", misses, "encoded; lite sheets left out:", lite_dropped)
+
+def main():
+    directory = os.path.dirname(out)
+    os.makedirs(directory, exist_ok=True)
+    with TemporaryDirectory(dir=directory) as tmp:
+        candidate = os.path.join(tmp, os.path.basename(out))
+        pack(candidate)
+        os.replace(candidate, out)
+
 
 if __name__ == "__main__":
     main()

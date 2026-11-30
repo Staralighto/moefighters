@@ -22,6 +22,7 @@ const DAY_KEY = 'moefighters.prefetch.day';
 const RECENT_KEY = 'moefighters.recent';
 /** 智能档每天自动下的上限（不含预测和玩家点的「立即下载全部」）：异常反复重下也不会吃掉流量。 */
 export const DAILY_CAP = 60 * 1048576;
+const HEAVY_ORDER = ['portraits', 'finale', 'musou', 'cards', 'story', 'bgm'];
 /** 本地对战里只下比这小的文件。 */
 const FIGHT_MAX_BYTES = 1048576;
 const FIGHT_GAP_MS = 2000;
@@ -40,7 +41,7 @@ export function tierOf(path: string): Tier {
   const dir = path.split('/')[0];
   if (dir === 'sprites') return 'roster';
   if (dir === 'stages') return /-thumb\.\w+$/.test(path) ? 'core' : 'roster';
-  if (dir === 'bgm' || dir === 'portraits' || dir === 'finale' || dir === 'musou') return 'heavy';
+  if (HEAVY_ORDER.includes(dir)) return 'heavy';
   return 'core';
 }
 
@@ -63,7 +64,6 @@ export function netPolicy(mode: Mode, n: NetInfo): { tiers: Tier[]; predict: boo
 }
 
 const SHEET_FIRST = /\/(common|special|idle)\.\w+$/;
-const HEAVY_ORDER = ['portraits', 'finale', 'musou', 'bgm'];
 
 /** Download order: small common files first, then fighters in roster order (main sheets before form sheets),
  *  then the big files, music last. */

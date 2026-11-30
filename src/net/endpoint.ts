@@ -1,7 +1,6 @@
 /** Full https URL of the CloudBase mailbox. Empty hides the online buttons.
  *  `VITE_MAILBOX_URL` points a dev build at cloudbase/functions/mailbox/local.js instead. */
-const LOCAL = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_MAILBOX_URL ?? '';
-export const MAILBOX_URL = LOCAL;
+export const MAILBOX_URL = import.meta.env?.VITE_MAILBOX_URL ?? '';
 
 /** https anywhere, or plain http on this machine for the local mailbox. */
 export function mailboxUsable(url: string): boolean {

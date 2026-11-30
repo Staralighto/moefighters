@@ -6,7 +6,7 @@
    · 清单里 sw:false 时自行注销并删掉缓存（kill switch：MF_NO_SW=1 npm run build）。 */
 const CACHE = 'mf-assets-v1';
 const META = 'mf-meta';
-const TRACK = /^(sprites|avatars|portraits|stages|finale|bgm|sfx|frames|albums|fonts|icons|assets|musou)\//;
+const TRACK = /^(sprites|avatars|portraits|stages|finale|bgm|sfx|frames|albums|fonts|icons|assets|musou|cards|story)\//;
 const SCOPE = new URL(self.registration.scope);
 
 /** rel path → hash, from the newest manifest the page handed over (kept in META across restarts). */
@@ -70,6 +70,7 @@ async function serve(event, rel) {
   const req = event.request;
   const map = await loadWant();
   const w = map?.get(rel);
+  if (map && w === undefined) return fetch(req);
   const cache = await caches.open(CACHE);
   const fresh = r => r && (w === undefined || r.headers.get('x-mf-h') === w);
   let hit = await cache.match(req.url);
@@ -119,7 +120,7 @@ self.addEventListener('activate', event => { event.waitUntil(self.clients.claim(
 
 self.addEventListener('fetch', event => {
   const req = event.request;
-  if (killed || req.method !== 'GET' || req.headers.has('range')) return;
+  if (killed || req.method !== 'GET' || req.mode === 'navigate' || req.headers.has('range')) return;
   const rel = relOf(req.url);
   if (!rel) return;
   event.respondWith(serve(event, rel));

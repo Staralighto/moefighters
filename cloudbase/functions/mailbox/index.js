@@ -32,10 +32,12 @@ function originState(event) {
   const raw = event && event.headers && (event.headers.origin || event.headers.Origin);
   const origin = Array.isArray(raw) ? raw[0] : String(raw || '');
   if (!origin) return { ok: true, cors: '' };
-  let host = '';
-  try { host = new URL(origin).hostname.toLowerCase(); } catch { return { ok: false, cors: '' }; }
+  let url;
+  try { url = new URL(origin); } catch { return { ok: false, cors: '' }; }
+  if (origin !== url.origin || !['http:', 'https:'].includes(url.protocol)) return { ok: false, cors: '' };
+  const host = url.hostname;
   // Gateway already writes this header for loopback. A second value is rejected.
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return { ok: true, cors: '' };
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return { ok: true, cors: '' };
   const extra = String(process.env.ALLOW_HOSTS || '')
     .split(',')
     .map(s => s.trim().toLowerCase())
@@ -49,7 +51,6 @@ function originState(event) {
     host.endsWith('.biligame.com') ||
     host === 'hdslb.com' ||
     host.endsWith('.hdslb.com') ||
-    host.endsWith('.tcloudbaseapp.com') ||
     extra.includes(host);
   return allowed ? { ok: true, cors: origin } : { ok: false, cors: '' };
 }
@@ -70,15 +71,13 @@ function ipHash(ip, day) {
   return crypto.createHash('sha256').update(String(ip) + ':' + String(day)).digest('hex').slice(0, 12);
 }
 
-function headersFor(cors, event) {
-  const headers = { 'Content-Type': 'application/json' };
+function headersFor(cors) {
+  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin' };
   if (!cors) return headers;
-  const reqHeaders = event && event.headers && (event.headers['access-control-request-headers'] || event.headers['Access-Control-Request-Headers']);
   headers['Access-Control-Allow-Origin'] = cors;
   headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
-  headers['Access-Control-Allow-Headers'] = typeof reqHeaders === 'string' && reqHeaders.trim() ? reqHeaders.trim() : 'Content-Type';
+  headers['Access-Control-Allow-Headers'] = 'Content-Type';
   headers['Access-Control-Max-Age'] = '86400';
-  headers.Vary = 'Origin, Access-Control-Request-Headers';
   return headers;
 }
 
@@ -123,23 +122,24 @@ function one(res) {
   return data || null;
 }
 
-const BODY_MAX = 32768;
+const BODY_MAX = exports.BODY_MAX = 32768;
 
 function readBody(event) {
   if (!event || typeof event !== 'object') return {};
-  let body = event.body;
+  let body = event.body ?? (event.op ? event : undefined);
   if (typeof body === 'string') {
-    if (body.length > BODY_MAX) return {};
+    if (body.length > (event.isBase64Encoded ? Math.ceil(BODY_MAX / 3) * 4 : BODY_MAX)) return null;
     if (event.isBase64Encoded) {
-      try { body = Buffer.from(body, 'base64').toString('utf8'); } catch { body = ''; }
-      if (body.length > BODY_MAX) return {};
-    }
+      const decoded = Buffer.from(body, 'base64');
+      if (decoded.length > BODY_MAX) return null;
+      body = decoded.toString('utf8');
+    } else if (Buffer.byteLength(body) > BODY_MAX) return null;
     // Clients send JSON as text/plain. The gateway still hands over the raw text.
     try { body = body ? JSON.parse(body) : {}; } catch { body = {}; }
+  } else if (body && typeof body === 'object') {
+    if (Buffer.byteLength(JSON.stringify(body)) > BODY_MAX) return null;
   }
-  if (body && typeof body === 'object') return body;
-  if (event.op) return event;
-  return {};
+  return body && typeof body === 'object' && !Array.isArray(body) ? body : {};
 }
 
 const CODE_SALT = 'mf_codename_salt_v1';
@@ -227,7 +227,6 @@ function sdpOk(sdp) {
   return (
     typeof sdp === 'string' &&
     sdp.length >= 20 &&
-    sdp.length <= SDP_MAX &&
     sdp.startsWith('v=0') &&
     sdp.includes('a=ice-ufrag:') &&
     sdp.includes('a=ice-pwd:') &&
@@ -640,7 +639,14 @@ function notePatrol(now, day, blocked, needDrain) {
    on the next patrol. Probe errors fail closed only for a brand-new mint.
    An unchanged byte sample is not written back: the warm timer used to rewrite the
    whole quota doc every minute. */
-async function patrolTurn(now) {
+let patrolInFlight;
+function patrolTurn(now = Date.now()) {
+  patrolInFlight ??= runTurnPatrol(now).finally(() => { patrolInFlight = undefined; });
+  return patrolInFlight;
+}
+exports.patrolTurn = patrolTurn;
+
+async function runTurnPatrol(now) {
   const id = (process.env.TURN_KEY_ID || '').trim();
   const secret = (process.env.TURN_KEY_SECRET || '').trim();
   const cfAccount = (process.env.CF_ACCOUNT_ID || '').trim();
@@ -890,19 +896,17 @@ async function turn(body, now, reply, event) {
 
 exports.main = async (event) => {
   const origin = originState(event);
-  const headers = headersFor(origin.cors, event);
+  const headers = headersFor(origin.cors);
   const reply = (status, obj) => ({ isBase64Encoded: false, statusCode: status, headers, body: JSON.stringify(obj) });
   if (!origin.ok) return reply(403, { error: 'origin' });
   const method = String((event && (event.httpMethod || event.method)) || 'POST').toUpperCase();
-  if (method === 'OPTIONS') return reply(204, {});
-  const body = readBody(event);
-  const now = typeof event.__now === 'number' ? event.__now : Date.now();
+  if (method === 'OPTIONS') return { statusCode: 204, headers, body: '', isBase64Encoded: false };
+  if (method !== 'POST') return reply(405, { error: 'method' });
+  const now = Date.now();
   try {
+    const body = readBody(event);
+    if (body === null || (typeof body.sdp === 'string' && Buffer.byteLength(body.sdp) > SDP_MAX)) return reply(413, { error: 'sdp' });
     if (body.op === 'ping') return reply(200, { ok: true });
-    if (body.op === 'patrol') {
-      try { await patrolTurn(now); } catch { /* a patrol failure must not take down the mailbox */ }
-      return reply(200, { ok: true });
-    }
     if (body.op === 'open') {
       const opened = await freshRoom(now, body.guestAuth === true);
       if (opened && opened.busy) return reply(429, { error: 'busy' });

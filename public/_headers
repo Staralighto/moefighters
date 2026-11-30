@@ -46,6 +46,15 @@
 /finale/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
+/cards/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/story/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/musou/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /fonts/*
   Cache-Control: public, max-age=2592000
 

@@ -4,6 +4,7 @@ import { TOUCH_LAYOUT } from './touchLayout.data.ts';
 import { onMediaChange } from './media.ts';
 import { applyControls, onControls, stickSpot } from './controls.ts';
 import { CAM_MIN_RATIO, setCameraBox } from './battleCamera.ts';
+import { battleCameraPref } from './settings.ts';
 import { H, W } from '../game/constants.ts';
 
 /** Paint saved centers onto the pad. Inline styles win over the CSS defaults. Only the stick is free-placed now. */
@@ -64,8 +65,7 @@ function hudClearance(arena: HTMLElement): number {
  * - 竖屏触屏（宽高比 < 0.8）→ `pad-split`：画面在上，下面一块按键板。按键尺寸由 CSS 的 --u 封顶，平板不会放出巨型按钮。
  * - 横屏或近方屏触屏 / 转屏（turned）/ 桌面宽屏 → `stage-fill` 铺满可见区域，按键叠在画面上：
  *   · 比 16:9 宽（手机）：按宽铺满，裁掉一点天空和地面。
- *   · 比 16:9 高（平板、16:10）：再挂 `stage-deck`。画面完整显示，不拉伸也不虚化补边；
- *     多出来的高度分成上下两条：上条放血条，下条是按键台，摇杆和技能键落在台上。
+ *   · 比 16:9 高（平板、16:10）：跟随镜头或固定全景。更方的屏幕沿用原本的按键台版式。
  */
 /** 宽高比达到这个值就不再上下分板。 */
 export const SPLIT_MAX_RATIO = 0.8;
@@ -74,11 +74,11 @@ const layoutHooks: (() => void)[] = [];
 /** 战斗版式每排完一次就通知（转屏、退出横屏、按键台变化……）：跟着版式走的浮层（暂停菜单）在这里重放。 */
 export function onBattleLayout(fn: () => void): void { layoutHooks.push(fn); }
 
-export function bindBattleFrame(): void {
+export function bindBattleFrame(): () => void {
   const arena = document.getElementById('arena');
   const canvas = document.getElementById('game');
   const pad = document.getElementById('touchpad');
-  if (!arena || !canvas || !pad) return;
+  if (!arena || !canvas || !pad) return () => {};
   const landscape = matchMedia('(orientation: landscape)');
   const stick = pad.querySelector<HTMLElement>('[data-pad="stick"]');
 
@@ -92,6 +92,8 @@ export function bindBattleFrame(): void {
     pad.classList.remove('in-tower');
     setClass('stage-deck', false);
     setClass('stage-cam', false);
+    setClass('stage-fixed', false);
+    arena.style.removeProperty('--deck-shift');
     // 竖屏画面只有手机那么宽。血条按桌面像素画会占掉上沿，这里跟画面宽度走，再留 1.2 倍。
     if (split && arena.clientWidth >= 2) setStyle(arena, '--hud', pictureHud(arena.clientWidth).toFixed(4));
     else arena.style.removeProperty('--hud');
@@ -163,9 +165,12 @@ export function bindBattleFrame(): void {
     setStyle(arena, '--hud', hud.toFixed(4));
     let shift = 0;
     let frame = probe;
-    // 比 16:9 高、但不算方：画面按高度铺满，左右交给跟随镜头（ui/battleCamera.ts）。
-    const cam = probe.deck && viewW / viewH >= CAM_MIN_RATIO;
+    // 只在原本用跟随镜头的比例里提供固定全景。
+    const cameraLayout = probe.deck && viewW / viewH >= CAM_MIN_RATIO;
+    const fixed = cameraLayout && battleCameraPref() === 'fixed';
+    const cam = cameraLayout && !fixed;
     setClass('stage-cam', cam);
+    setClass('stage-fixed', fixed);
     if (cam) {
       frame = { ...probe, deck: false, top: 0, imageH: viewH, scale: viewH / H };
       setStyle(canvas, 'width', `${Math.round(W * viewH / H)}px`);
@@ -179,7 +184,7 @@ export function bindBattleFrame(): void {
     if (probe.deck && !cam) {
       // HUD 可能已经被上一次排版往下推过，量的时候扣回去。
       const prior = Number.parseFloat(arena.style.getPropertyValue('--deck-shift')) || 0;
-      const hudClear = Math.ceil(hudClearance(arena) - prior) + 6;
+      const hudClear = fixed ? 0 : Math.ceil(hudClearance(arena) - prior) + 6;
       // 按键台要的高度：贴底的技能群和摇杆里最高的那个，再留 8px。
       const ring = pad.querySelector('.tp-ring')?.getBoundingClientRect().width ?? 0;
       let deckNeed = ring > 0 ? ring * 1.25 + 6 : 0;
@@ -189,8 +194,7 @@ export function bindBattleFrame(): void {
         if (r.height >= 2) deckNeed = Math.max(deckNeed, bottom - r.top);
       }
       deckNeed = Math.ceil(deckNeed) + 8;
-      // 方屏、折叠屏内屏的空余比 HUD + 按键台还多：HUD 和画面整块往下挪一半，空白上下各一份，
-      // 不在画面和按键之间留一大条死区。
+      // 先留足按键台，再平分余高。固定全景不预留画布外的 HUD，高度和画面上沿一起移动。
       const extra = viewH - probe.imageH - hudClear - deckNeed;
       shift = extra > 0 ? Math.round(extra / 2) : 0;
       frame = battleFrame(viewW, viewH, hudClear + shift);
@@ -271,4 +275,5 @@ export function bindBattleFrame(): void {
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   onControls(() => { if (document.body.classList.contains('pad-edit')) placeStick(); else schedule(); });
   apply();
+  return schedule;
 }

@@ -11,7 +11,7 @@ import { cue, lobbyMode } from './mobile.ts';
 import { settleAppHeight } from './appHeight.ts';
 import { backOne, setPageBack } from './layerBack.ts';
 
-export type HubId = 'shop' | 'locker' | 'tasks' | 'music' | 'battle' | 'stage' | 'moves' | 'story' | 'musou';
+export type HubId = 'shop' | 'locker' | 'tasks' | 'music' | 'battle' | 'stage' | 'moves' | 'story' | 'musou' | 'minigames';
 
 export interface HubPage {
   title: string;
@@ -27,7 +27,7 @@ export interface HubPage {
 }
 
 const $ = (id: string) => document.getElementById(id)!;
-const NO: Record<HubId, string> = { shop: 'A', locker: 'B', tasks: 'C', music: 'D', battle: '01', stage: '02', moves: '03', story: 'S', musou: 'M' };
+const NO: Record<HubId, string> = { shop: 'A', locker: 'B', tasks: 'C', music: 'D', battle: '01', stage: '02', moves: '03', story: 'S', musou: 'M', minigames: 'M' };
 const BUILD_BUDGET_MS = 8;
 const pages = new Map<HubId, HubPage>();
 const hosts = new Map<HubId, HTMLElement>();
@@ -105,11 +105,11 @@ const STOPS: readonly Stop[] = [
   { id: 'stamps', name: '印章册', icon: 'i-seal' },
 ];
 /* 横屏手机：首页是大厅，路线多出「备战」三站（作战 / 场景 / 招式），上方两段括号标出备战和后台。竖屏是八站。
-   「剧情」「音浪无双」排在首页 / 大厅后面、备战前面。站多了放不下时整条路线可以左右拖。 */
+   大厅模式下，「剧情」「小游戏」排在大厅后面、备战前面。站多了放不下时整条路线可以左右拖。 */
 const LAND_STOPS: readonly Stop[] = [
   { id: 'home', name: '大厅', icon: 'i-house' },
   STOPS[1],
-  STOPS[2],
+  { id: 'minigames', name: '小游戏', icon: 'n-musou' },
   { id: 'battle', name: '作战', icon: 'n-battle' },
   { id: 'stage', name: '场景', icon: 'k-stage' },
   { id: 'moves', name: '招式', icon: 'n-moves' },
@@ -146,7 +146,7 @@ function paintNav(): void {
   const groups = grouped ? GROUPS.map(g => `<li class="hn-grp" style="grid-column:${g.from} / ${g.to}" aria-hidden="true"><b>${g.name}</b></li>`).join('') : '';
   list.innerHTML = groups + stops.map((s, i) => {
     const meta = stopMeta(s.id);
-    const here = s.id === current;
+    const here = s.id === current || (s.id === 'minigames' && current === 'musou');
     return `<li style="--n:${i};grid-column:${i + 1}"><button type="button" class="hn-stop" data-stop="${s.id}" data-cue="tab"${here ? ' aria-current="page"' : ''}>`
       + `<span class="hn-dot"><svg viewBox="0 0 256 256" aria-hidden="true"><use href="#${s.icon}"/></svg></span>`
       + `<b>${s.name}</b><small${s.id === 'tasks' && meta ? ' class="hot"' : ''}>${meta.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</small></button></li>`;
@@ -244,14 +244,16 @@ export function openHub(id: HubId, from?: HTMLElement | null): void {
   const opening = visit = new AbortController();
   const gate = beginGate(hub, scroll, page);
   cancelGate = gate.cancel;
-  opener = from ?? null;
+  opener = from ?? (id === 'minigames' ? document.querySelector('#lobby [data-hub="minigames"]') : null);
   $('hub-no').textContent = NO[id];
   /* 横屏：编号圆标换成这一页的图标（和弹出式导航里同一个），字母 / 编号对玩家没有意义。 */
   const ico = document.getElementById('hub-ico');
-  if (ico) ico.querySelector('use')?.setAttribute('href', `#${LAND_STOPS.find(s => s.id === id)?.icon ?? 'i-house'}`);
+  if (ico) ico.querySelector('use')?.setAttribute('href', `#${LAND_STOPS.find(s => s.id === id)?.icon ?? STOPS.find(s => s.id === id)?.icon ?? 'i-house'}`);
   setHubCount(null);
   $('hub-title').textContent = page.title;
   $('hub-en').textContent = page.en;
+  const backLabel = id === 'musou' && land() ? '返回小游戏' : '返回';
+  $('hub-back').setAttribute('aria-label', backLabel);
   let host = hosts.get(id);
   if (!host) {
     host = document.createElement('div');
@@ -339,6 +341,12 @@ export function closeHub(_instant = false): void {
   opener?.focus({ preventScroll: true });
 }
 
+function backHub(): void {
+  if (closeNav()) return;
+  if (current === 'musou' && land()) openHub('minigames');
+  else closeHub();
+}
+
 export function bindHub(): void {
   paintShards(shown);
   onWallet(w => rollTo(w.shards));
@@ -347,7 +355,7 @@ export function bindHub(): void {
   }
   /* 返回、Esc 都先收起最上面那一层：导航开着就只收导航。 */
   /* 返回键、系统返回、Esc 都走 layerBack 的逐层返回：导航开着只收导航，然后才关页面。 */
-  setPageBack(() => { if (!current) return false; if (!closeNav()) closeHub(); return true; });
+  setPageBack(() => { if (!current) return false; backHub(); return true; });
   $('hub-back').onclick = () => { backOne(true); };
   $('hub-nav-btn').onclick = () => { if (!closeNav()) openNav(); };
   $('hub-nav').querySelector<HTMLElement>('.hn-scrim')!.onclick = () => { cue('back'); closeNav(); };
@@ -355,7 +363,7 @@ export function bindHub(): void {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !current || document.querySelector('dialog[open]')) return;
     e.preventDefault();
-    if (!closeNav()) closeHub();
+    backHub();
   });
   /* 系统返回键 / 返回手势（触屏有 swipeBack 的同页历史哨兵接住它）：和返回按钮一样逐层退，导航开着先收导航。 */
   window.addEventListener('popstate', () => {

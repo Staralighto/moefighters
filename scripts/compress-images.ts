@@ -28,7 +28,7 @@ const STAGE_Q = 80;
 const IDLE = 256;
 /** Slow-link stand-in: half size, lossy. Soft, but a fight can start on it; the q80 sheet replaces it. */
 const LITE_Q = 70;
-const DIRS = ['sprites', 'stages', 'icons', 'avatars', 'finale', 'musou'];
+const DIRS = ['sprites', 'stages', 'icons', 'avatars', 'finale', 'musou', 'cards/poses'];
 
 const warm = process.argv.includes('--warm');
 const root = fileURLToPath(new URL(warm ? '../public/' : '../dist/', import.meta.url));
@@ -67,11 +67,12 @@ const near = { lossless: true, nearLossless: true, quality: NEAR, effort: 6, alp
 const art = { quality: STAGE_Q, effort: 5, alphaQuality: 90 } as const;
 
 type Role = 'main' | 'thumb' | 'lite' | 'idle';
-type Kind = 'finale' | 'stage' | 'mask' | 'sheet' | 'flat' | 'art';
+type Kind = 'finale' | 'stage' | 'mask' | 'sheet' | 'flat' | 'art' | 'pose';
 
 function kindOf(rel: string): Kind {
   if (rel.startsWith('finale/')) return 'finale';
   if (rel.startsWith('stages/')) return 'stage';
+  if (rel.startsWith('cards/poses/')) return 'pose';
   if (rel.endsWith('-hair-mask.png')) return 'mask';
   if (rel.startsWith('sprites/')) return 'sheet';
   if (rel.startsWith('musou/bg/')) return rel.endsWith('-neon.png') ? 'mask' : 'art';
@@ -113,8 +114,8 @@ async function encode(bytes: Buffer, kind: Kind, key: string, roles: Role[], wid
     await put('thumb', sharp(bytes).resize({ width: 480, withoutEnlargement: true }).webp({ quality: STAGE_Q, effort: 4, alphaQuality: 80 }));
     return;
   }
-  if (kind === 'mask') {
-    // Keep the hair dye weights in RGB and the neon silhouette in alpha intact.
+  if (kind === 'mask' || kind === 'pose') {
+    // Preserve mask data and the card poses' transparent edges.
     await put('main', sharp(bytes).webp({ lossless: true, effort: 6 }));
     return;
   }

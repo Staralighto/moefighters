@@ -6,7 +6,7 @@
 
 import { STAGES } from '../data/stages.ts';
 import { ROSTER_BY_ID } from '../data/characters.ts';
-import { assetUrl } from '../assets/loader.ts';
+import { staticUrl } from '../assets/loader.ts';
 import { reducedMotion } from '../ui/motion.ts';
 import { hubOpen, type HubPage } from '../ui/hub.ts';
 import { registerLayer } from '../ui/layerBack.ts';
@@ -45,18 +45,19 @@ export function setStoryRules(fn: () => void): void { onRules = fn; }
 
 /** 剧情战斗说明（难度标准）。数值直接取 chapters.ts，改标准时这里跟着变。 */
 export function storyRulesHtml(): string {
-  const x = (v: number) => `×${+v.toFixed(2)}`;
-  const base = Object.values(FORMAT_BASE).map(b => `<li><b>${b.label}</b> 体力 ${x(b.hp)} · 伤害 ${x(b.damage)}</li>`).join('');
-  const perks = Object.values(PERKS).map(p => `<li><b>${p.label}</b> ${Object.values(p.mods).map(v => x(v as number)).join(' ')}</li>`).join('');
+  const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
+  const change = (multiplier: number) => percent.format(multiplier - 1);
+  const base = Object.values(FORMAT_BASE).map(b => `<li><b>${b.label}</b> 体力 ${change(b.hp)} · 伤害 ${change(b.damage)}</li>`).join('');
+  const perks = Object.values(PERKS).map(p => `<li><b>${p.label}</b> ${Object.values(p.mods).map(v => change(v as number)).join(' ')}</li>`).join('');
   return `
     <h3>对局</h3>
     <ul><li>每场战斗一局定胜负，限时 99 秒。</li>
       <li>第 1 章普通战斗为<b>标准</b>人机；BOSS 和第 2 章起为<b>大师</b>人机。我方队友始终是大师。</li></ul>
-    <h3>对手基础加强</h3>
-    <ul>${base}<li>一打二时两名对手各自按上面的倍率。</li></ul>
+    <h3>对手基础数值调整</h3>
+    <ul>${base}<li>一打二时，体力和伤害的调整分别作用于两名对手。</li></ul>
     <h3>额外规则</h3>
     <ul><li>部分关卡在此基础上再加一项（关卡详情里写明）：</li>${perks}
-      <li><b>BOSS</b> 受到的伤害 ${x(BOSS_TAKEN)}。</li>
+      <li><b>BOSS</b> 受到的伤害 ${change(BOSS_TAKEN)}。</li>
       <li>个别关卡（如生存关）使用独立规则，以关卡详情为准。</li></ul>`;
 }
 
@@ -127,7 +128,7 @@ function layout(): void {
 
 function face(id: string, foe = false): string {
   const c = ROSTER_BY_ID.get(id);
-  return c ? `<img class="${foe ? 'foe' : ''}" src="${assetUrl(`/avatars/${id}.png`)}" alt="${esc(c.name)}" title="${esc(c.name)}">` : '';
+  return c ? `<img class="${foe ? 'foe' : ''}" src="${staticUrl(`/avatars/${id}.png`)}" alt="${esc(c.name)}" title="${esc(c.name)}">` : '';
 }
 
 function paintDetail(): void {
@@ -150,7 +151,7 @@ function paintDetail(): void {
   // 操控切换只在祥子 + 初华同上的关（第 1 章）；第 2 章起每关出战角色固定。
   const leadSeg = fight && !fight.us ? `<div class="sm-row"><span class="sm-label">操控</span><span class="seg sm-lead" role="radiogroup" aria-label="操控">${HEROES.map((id, k) => `<button type="button" role="radio" data-lead="${k}" aria-checked="${lead === k}"${lead === k ? ' class="active"' : ''}>${esc(ROSTER_BY_ID.get(id)?.name ?? id)}</button>`).join('')}</span></div>` : '';
   detail.innerHTML = `
-    <div class="sm-scene">${scene?.image && open ? `<img src="${assetUrl(scene.image)}" alt="">` : ''}</div>
+    <div class="sm-scene">${scene?.image && open ? `<img src="${staticUrl(scene.image)}" alt="">` : ''}</div>
     <span class="sm-deco" aria-hidden="true"></span><span class="sm-water" aria-hidden="true">${s.id}</span>
     <div class="sm-body">
       <span class="sm-tag">${esc(open && scene ? scene.name : '？？？')}</span>

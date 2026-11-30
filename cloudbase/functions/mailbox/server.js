@@ -1,7 +1,5 @@
 const http = require('http');
-const { main } = require('./index.js');
-
-const BODY_MAX = 32768;
+const { BODY_MAX, main, patrolTurn } = require('./index.js');
 function createMailboxServer(dispatch = main) {
   return http.createServer(async (req, res) => {
     const chunks = [];
@@ -10,7 +8,7 @@ function createMailboxServer(dispatch = main) {
       for await (const chunk of req.iterator({ destroyOnReturn: false })) {
         size += chunk.length;
         if (size > BODY_MAX) {
-          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+          res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Connection: 'close' });
           res.end('{"error":"sdp"}');
           return;
         }
@@ -36,17 +34,8 @@ module.exports = { createMailboxServer };
 
 // ponytail: while this process is warm, patrol TURN egress every 60s even if nobody is
 // minting. A scaled-to-zero instance stops the timer; TURN_TTL (600s) is the backstop.
-// Upgrade path: a platform timer that POSTs { op: 'patrol' }.
-let patrolBusy = false;
 function kickPatrol() {
-  if (patrolBusy) return;
-  patrolBusy = true;
-  main({
-    httpMethod: 'POST',
-    headers: {},
-    body: JSON.stringify({ op: 'patrol' }),
-    isBase64Encoded: false,
-  }).catch(() => {}).finally(() => { patrolBusy = false; });
+  patrolTurn().catch(() => {});
 }
 if (require.main === module) {
   const port = Number(process.env.PORT) || 9000;
