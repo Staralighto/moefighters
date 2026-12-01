@@ -2922,6 +2922,55 @@ export const ROSTER: CharacterData[] = [
     ],
   },
   {
+    // 莫菲丝 (game/morpheus.ts, render/morpheusFx.ts): 明日方舟「无忧梦呓」里梦城堡的造梦师（Ave Mujica 联动，所以排在
+    // BanG Dream! 无所属）。召唤控场型：白布团小狗「卡尔顿」常驻身边扑咬，梦泡哄睡、挨打惊醒补伤（噩梦），骑安眠伴随兽
+    // 撞墙再从另一侧绕回场。命中一律是金白十字星芒；沉睡是紫红螺旋。卡尔顿是 karlton.png，骑乘是独立的 ride.png 表。
+    // 彩蛋：对丰川祥子沉睡只有七成（「你的苏醒，只不过是一个意外」）。
+    id: 'morpheus', name: '莫菲丝', title: '造梦师 / 笨蛋仙女', quote: '别担心，这一次的梦，一定是完美的美梦。', color: '#3FBFC4',
+    hidden: true,
+    ...stats('focus'),
+    passive: ['远距专注 · 卡尔顿们', '飞行道具速度提高 15%；身边常驻卡尔顿（开局 1 只，至多 3 只）扑咬靠近的对手；卡尔顿被打掉时撞向对手；每击倒对手一次补 1 只'],
+    view: {
+      kind: 'sprite', common: '/sprites/morpheus/common.png', special: '/sprites/morpheus/special.png', height: 181, lift: 5,
+      extras: ['/sprites/morpheus/karlton.png', '/sprites/morpheus/ride.png'], liteExtras: true,
+    },
+    skills: [
+      // 《检讨书》：「我错了，在反省了，下次不会了。」
+      skill(0, 'light', '我错了'),
+      skill(1, 'heavy', '下次不会了'),
+      // 幻梦的纠缠（Boss 的红线：织刀连着对手持续造成伤害，线路被挡住就失效）
+      skill(2, 'projectile', '幻梦的纠缠', {
+        damage: 14, range: 640, start: .24, duration: .6, cd: 7, speed: 950, size: 30, life: 1, knock: 60, solid: false,
+        fx: 'morpheus-thread', react: { kind: 'stand', stun: .3 },
+        brief: '甩出丝线连住对手持续掉血；对手贴近或她挨打即断',
+        detail: '纺车甩出丝线，命中后连住对手 2.5 秒，每 0.4 秒 4 伤害；对手贴近到她身边或她自己被打中时丝线断开；可格挡或跳过，被格挡不连线',
+      }),
+      // 美梦的邀请（干员二技能：沉睡转为噩梦，惊醒时受到额外伤害）
+      skill(3, 'projectile', '美梦的邀请', {
+        damage: 30, range: 560, start: .3, duration: .62, cd: 9, speed: 300, size: 92, life: 2, knock: 0,
+        root: 1.6, rootBreak: 1, fx: 'morpheus-bubble', react: { kind: 'stand', stun: .3 },
+        brief: '慢速梦泡定身入睡，格挡也睡；挨打惊醒并额外受伤',
+        detail: '吹出慢速梦泡，命中定身入睡 1.6 秒；被格挡也照样入睡，格挡只挡掉伤害，完美格挡才不睡；睡着时被别的招式打中立刻惊醒，额外受到 18 伤害；可跳过，能被对方飞弹抵消',
+      }),
+      // 卡尔顿大合围（卡尔顿喜欢成群聚在一起，会阻挡敌人）
+      skill(4, 'projectile', '卡尔顿大合围', {
+        damage: 5, count: 6, range: 720, start: .3, duration: .62, cd: 10, knock: 0, gain: 3, solid: false,
+        slow: .5, slowMul: .5, fx: 'morpheus-swarm', react: { kind: 'stand', stun: .16 }, guardDmg: 6,
+        brief: '对手脚下冒出卡尔顿围咬减速；跳起可躲开大半',
+        detail: '响指后在对手脚下（不在射程内则在身前）冒出 6 只卡尔顿，围成一圈轮流扑咬 6 次，每次减速 0.5 秒（移速 −50%）；只咬地面上的对手，跳起可躲开大半；可格挡；1.5 秒后散开，留下 1 只常驻',
+      }),
+      // 安眠伴随兽（「负责把睡着的人们送到可供其安眠的地方。不过，它似乎不太会认路。」）
+      skill(5, 'endure', '安眠护送', {
+        cost: 180, damage: 10, range: 120, start: .62, duration: 4, knock: 0, fx: 'morpheus-ride', noSparks: true,
+        holdEndure: true, superArmor: true, react: { kind: 'stand', stun: .4 },
+        guardPlan: [40, 40, 40, 42],
+        finale: { damage: 110, knock: 300, react: { kind: 'knockdown', vy: -220, knocked: 1.1 } },
+        brief: '霸体骑狗连格挡一起推到墙边撞击；跳起可躲',
+        detail: '召唤安眠伴随兽骑上冲过全屏，全程霸体；撞到对手就顶在狗头前推到墙边，格挡中也照样推走；推行中 3 次各 10 伤害，被格挡时每次削掉 40% 防御值，撞墙 110 伤害并击倒，对手倒地入睡；冲出屏幕后从另一侧跑回场内，跑出屏幕期间无敌；跳起可躲',
+      }),
+    ],
+  },
+  {
     // 后藤一里 (game/bocchi.ts, render/bocchiFx.ts): 孤独摇滚！的波奇，第一位 BanG Dream! 以外的角色。
     // U I O 都不是用人形出招（纸箱、槌子蛇、怪兽皮套），只有 L 是全场唯一帅的时刻。
     id: 'bocchi', name: '后藤一里', title: '吉他 / 吉他英雄', quote: '社会好可怕！！', color: '#F5A9C0',

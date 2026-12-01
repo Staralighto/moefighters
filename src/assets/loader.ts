@@ -363,7 +363,7 @@ export function assetsFor(characters: CharacterData[], stage: StageData): string
 
 /**
  * Slow link: the fight waits only for each fighter's two main sheets at half size and the
- * stage preview. `rest` (lite form sheets) and then the full set follow during the fight.
+ * stage preview. `rest` (lite form sheets and supported props) and then the full set follow during the fight.
  * A sheet `have` already holds in full needs no stand-in.
  */
 export function liteFight(characters: CharacterData[], stage: StageData, have: (src: string) => boolean, prod = import.meta.env.PROD): { need: string[]; rest: string[] } {
@@ -373,9 +373,13 @@ export function liteFight(characters: CharacterData[], stage: StageData, have: (
   const need = views.flatMap(v => [...small(v.common, lite), ...small(v.special, lite)]);
   need.push(...small(stage.image, s => stageThumbSrc(s, prod)));
   const rest = views.flatMap(v => [v.frenzy, v.king, v.world, v.box].flatMap(s => small(s, lite)));
+  for (const v of views) if (v.liteExtras) {
+    for (const src of v.extras ?? []) rest.push(...small(src, lite));
+  }
   // 一人二役: the alt form's sheets come in with the other form sheets.
   for (const c of characters) if (c.forms) rest.push(...small(c.forms.alt.common, lite), ...small(c.forms.alt.special, lite));
-  return { need: [...new Set(need)], rest: [...new Set(rest)] };
+  const first = new Set(need);
+  return { need: [...first], rest: [...new Set(rest)].filter(src => !first.has(src)) };
 }
 
 /** 马善政毛笔楷书, subset to the nine kuji characters. OFL, see public/fonts/MaShanZheng-OFL.txt. */

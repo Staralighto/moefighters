@@ -1346,6 +1346,25 @@ export const TENSORA_WAIL = { speed: 720, reach: 380, fatReach: 540, band: 70, e
 /** 胖宝宝: 大胖 lasts `time` s; the body swells by up to `grow` as the gauge fills and to `big` while 大胖. */
 export const TENSORA_FAT = { time: 8, grow: .08, big: 1.2, dmg: .2, speed: .85 } as const;
 /** 胖宝宝 and the two strains (欧耶！ squashed down then popping up; 坏人类！ puffed round), scaled about the feet. */
+/* ---- 莫菲丝: shared by src/game/morpheus.ts, the cell pick below and render/morpheusFx.ts ---- */
+/** 卡尔顿们: at most this many at her side; bite reach from her, the pounce speed, the gap after a bite (plus a stagger per
+ *  slot), how long a pounce may chase, the knockdown-ram reach and the drift ease toward the slot. */
+export const KARLTON = { max: 3, sense: 240, pounce: 780, rest: 1.5, stagger: .3, chase: .55, ram: 280, ease: 6, bite: 34 } as const;
+/** 幻梦的纠缠: thread seconds, seconds per tick, the gap (from her) that snaps it. */
+export const MORPHEUS_THREAD = { time: 2.5, tick: .4, dmg: 4, snap: 120 } as const;
+/** 美梦的邀请: the extra damage of a 噩梦 wake, and 丰川祥子's share of the sleep (「你的苏醒，只不过是一个意外」). */
+export const MORPHEUS_DREAM = { wake: 18, sakiko: .7 } as const;
+/** 卡尔顿大合围: the circle radius, when the bites start, the gap between bites, and when they scatter. */
+export const MORPHEUS_SWARM = { r: 92, open: .32, gap: .2, scatter: 1.55, life: 1.85, air: 70 } as const;
+/** 安眠护送 phases. */
+export const MORPHEUS_RIDE_MODE = { call: 0, mount: 1, ride: 2, exit: 3, enter: 4, brake: 5, done: 6 } as const;
+/** 安眠护送: the hop onto the dog, its run speed, how far ahead of her the dog's nose meets a body, the gap between push
+ *  ticks, how far past the screen edge it runs before coming back in, where it stops on the way back (from the wall
+ *  it entered by), the brake and the dismount. */
+export const MORPHEUS_RIDE = { mount: .24, speed: 1150, nose: 150, tick: .13, off: 230, stop: 190, brake: .3, dismount: .45, sleep: 1.1 } as const;
+/** ride.png: 3 × 2 body-size cells (start, run 1–3, ram, brake), with paws 12 px above the cell floor. */
+export const RIDE_SHEET = { cols: 3, rows: 2, cell: 256, foot: 12, start: 0, run: [1, 2, 3], ram: 4, brake: 5 } as const;
+
 export function tensoraSquash(f: Fighter): { x: number; y: number } | undefined {
   if (f.data.id !== 'tensora') return undefined;
   const max = f.data.gauge?.max ?? 100;
@@ -1809,6 +1828,11 @@ export function clipFor(f: Fighter): Clip {
     // 找到想做的事了: the script held up in the film; the beats; the look back.
     // 最神速的脚脚: stamping on the spot; the run; the skid. 坏人类！: puffed up; the cry (held); the sniffle.
     if (f.attack.skill.fx === 'tensora-dash') return at('special', f.attack.index - 2, f.attack.mode ?? TENSORA_DASH_MODE.wind);
+    // 安眠护送: pointing up through the call; the hop onto the dog; hands on hips once she is off it (the ride itself is ride.png).
+    if (f.attack.skill.fx === 'morpheus-ride') {
+      const mode = f.attack.mode ?? MORPHEUS_RIDE_MODE.call;
+      return at('special', f.attack.index - 2, mode === MORPHEUS_RIDE_MODE.call ? 0 : mode === MORPHEUS_RIDE_MODE.done ? 2 : 1);
+    }
     if (f.attack.skill.fx === 'tensora-wail') {
       const a = f.attack, s = a.skill;
       return at('special', a.index - 2, a.t < s.start ? 0 : a.t < s.start + TENSORA_WAIL.cry ? 1 : 2);

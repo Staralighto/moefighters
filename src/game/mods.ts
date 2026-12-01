@@ -87,7 +87,13 @@ export type ModKind =
   /** 薯片挑战: on 天素罗, the chip fuel her next 最神速的脚脚 burns (game/tensora.ts). */
   | 'chips'
   /** 胖宝宝: on 天素罗 while she is 大胖; the body swell reads it (render/clips.ts tensoraSquash). */
-  | 'bigfat';
+  | 'bigfat'
+  /** 卡尔顿们: the round's seed marker, indicating the first 卡尔顿 was called. */
+  | 'karlton'
+  /** 幻梦的纠缠: the red thread on this body; from is 莫菲丝, acc counts down to the next tick (game/morpheus.ts). */
+  | 'tether'
+  /** 美梦的邀请: records whose bubble put this fighter to sleep for 噩梦惊醒. */
+  | 'dream';
 
 /**
  * One running buff.

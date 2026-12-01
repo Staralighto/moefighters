@@ -15,6 +15,10 @@ export interface MoveScript {
   shot?: (g: FightGame, p: import('./game.ts').Projectile, dt: number) => boolean;
   /** Clean-hit pose. Return 'still' to pin, true when the pose was applied. dir is the knockback sign. */
   hit?: (g: FightGame, attacker: Fighter, defender: Fighter, source: Attack | { hit: Set<number> }, dir: number) => boolean | 'still';
+  /** Resolved contact, including the actual guard result before any guard break. */
+  contact?: (g: FightGame, attacker: Fighter, defender: Fighter, skill: Skill, guard?: 'block' | 'parry') => void;
+  /** The root from this move was broken by another hit. */
+  rootBroken?: (g: FightGame, defender: Fighter) => void;
   /** Resolve the status list at the clean-hit gate. */
   hitStatus?: (g: FightGame, defender: Fighter, list: StatusApply[], attacker?: Fighter) => StatusApply[];
   /** On the cast, before the attack clock starts. */
@@ -141,6 +145,7 @@ export const CAST_WATCHERS: ((g: FightGame, f: Fighter, slot: number, skill: Ski
  *  mod of hers that has to act over time (a scratch, a fuse). The mod's own fields carry the clock, so a lockstep
  *  dump resumes it exactly — no closures on the mod. */
 export const STEP_WATCHERS: ((g: FightGame, f: Fighter, dt: number) => void)[] = [];
+export const KNOCKDOWN_WATCHERS: ((g: FightGame, attacker: Fighter, defender: Fighter) => void)[] = [];
 
 /**
  * Keyed by fx, which stays the render key. Rules live here once src/game stops branching on the name.

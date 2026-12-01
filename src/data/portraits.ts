@@ -29,6 +29,7 @@ const FACE_FIX: Record<string, readonly [number, number]> = {
   misaki: [.55, .255],
   nagi: [.77, .199],
   raika: [.478, .187],
+  morpheus: [.53, .212],
   nijika: [.498, .232],
   kita: [.484, .184],
   ryo: [.495, .179],

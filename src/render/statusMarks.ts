@@ -28,6 +28,7 @@ import { applyRimiChoco, applyRimiHands, auraRimiChoco, auraRimiHands } from './
 import { applyBeerFoam, applyMomokaDust, auraBeerFoam, auraMomokaDust } from './momokaFx.ts';
 import { applyAnonLight, auraAnonLight, expireAnonLight } from './anonFx.ts';
 import { auraUmiriQuote } from './umiriFx.ts';
+import { applyMorpheusDream, auraMorpheusDream, expireMorpheusDream } from './morpheusFx.ts';
 import { applyKaoruQuote, auraKaoruQuote } from './kaoruFx.ts';
 import { applyTomoCream, applyTomoHush, auraTomoCream, auraTomoHush } from './tomoFx.ts';
 import { applyRupaFan, auraRupaBold, auraRupaFan } from './rupaFx.ts';
@@ -968,6 +969,8 @@ export const STATUS_MARKS: Record<string, MarkDrawer> = {
   'maya-shiver': { aura: (ctx, f, left, t) => auraMayaShiver(ctx, f, bodyH(f), left, t), apply: applyMayaShiver },
   'maya-gearhead': { aura: (ctx, f, left, t) => auraMayaGearhead(ctx, f, bodyH(f), left, t), apply: applyMayaGearhead },
   sleepy: { aura: auraSleepy, apply: applySleepy, expire: expireSleepy },
+  // 莫菲丝: asleep in her dream bubble (定身), and the floor sleep after 安眠护送 (a 'look'). Drawn in morpheusFx.ts.
+  'morpheus-dream': { aura: (ctx, f, left, t) => auraMorpheusDream(ctx, f, bodyH(f), left, t), apply: (ctx, e, age) => applyMorpheusDream(ctx, e, age), expire: (ctx, e, age) => expireMorpheusDream(ctx, e, age) },
   'saaya-toast': { aura: auraToast, apply: applyToast, body: TOAST_BODY },
   // 松原花音: lost on her footprints (混乱), stung by her jellyfish (定身). Drawn in kanonFx.ts.
   'kanon-maze': { aura: (ctx, f, left, t) => auraMaze(ctx, f, bodyH(f), left, t), apply: applyMaze },

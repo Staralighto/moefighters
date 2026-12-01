@@ -2772,6 +2772,10 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     assert.ok(plan.rest.some(s => s.includes('/nonoka/') && s.endsWith('-lite.webp')) && plan.rest.every(s => !plan.need.includes(s)), 'form sheets follow during the fight');
     const warm = liteFight([aya], stage, s => s.includes('/aya/common'), true);
     assert.ok(!warm.need.some(s => s.includes('/aya/common')), 'a sheet already held in full needs no lite copy');
+    const morpheus = ROSTER_BY_ID.get('morpheus')!;
+    const props = liteFight([morpheus], stage, s => s.endsWith('/karlton.png'), true);
+    assert.ok(props.rest.includes('/sprites/morpheus/ride-lite.webp'), 'the lite ride loads in the background');
+    assert.ok(!props.rest.includes('/sprites/morpheus/karlton-lite.webp'), 'a cached prop skips its lite copy');
   }
   const phone = battleFrame(844, 390);
   assert.ok(phone.top < 0, 'a wide phone crops vertically instead of leaving side bars');
@@ -13980,6 +13984,209 @@ await checkHub();
     g.attack(p1, 2);
     run(g, .5);
     assert.ok(p2.x > x0, 'crossing-center U still knocks forward: ' + p2.x);
+  }
+}
+
+// morpheus: 莫菲丝（隐藏，明日方舟联动，BanG Dream! 无所属）。卡尔顿们: one at her side from the round start, at most three,
+// a foe's swing pops one (it rams on the way out), each knockdown of hers calls another. U: a thread that ticks until they
+// close in. I: a sleep root; any other hit wakes them with the 噩梦 bite, the clock running out does not; 丰川祥子 sleeps
+// shorter. O: a ring of 卡尔顿 at their feet that bites and slows, and one stays. L: the dog pushes them into the wall,
+// runs off and comes back in from the other side.
+{
+  const mo = at('morpheus');
+  const data = ROSTER[mo];
+  const fresh = (p2x = 600, foe = at('test-heavy')) => {
+    const g = newGame(mo, foe); const [p1, p2] = g.fighters; dummy(g);
+    p1.x = 300; p2.x = p2x; p1.facing = 1; p2.facing = -1;
+    return { g, p1, p2 };
+  };
+  const karl = (g: FightGame) => g.projectiles.filter(p => p.fx === 'morpheus-karlton' && p.life > 0);
+  // the first 卡尔顿
+  {
+    const { g } = fresh();
+    assert.equal(karl(g).length, 1, 'one 卡尔顿 from the start');
+    run(g, 2);
+    assert.equal(karl(g).length, 1, 'and no more by itself');
+  }
+  // In a team, the fighter who lands the knockdown gets credit.
+  {
+    const foe = ROSTER[at('test-heavy')];
+    const g = new FightGame([data, data, foe, foe], { mode: 'team', difficulty: 1, stage: STAGES[0], audio: silent, random: rng(7), controllers: [0, 0, 0, 0] });
+    run(g, 2.3);
+    const [p1, ally, target] = g.fighters;
+    hit(g, p1, target, p1.data.skills[0], { hit: new Set() });
+    const sweep = { ...ally.data.skills[1], react: { kind: 'knockdown', knocked: .7 } as const };
+    hit(g, ally, target, sweep, { hit: new Set() });
+    hit(g, ally, target, sweep, { hit: new Set() });
+    g.step(STEP);
+    assert.equal(karl(g).filter(p => p.owner === p1.id).length, 1, 'an ally knockdown adds no summon to a live combo');
+    assert.equal(karl(g).filter(p => p.owner === ally.id).length, 2, 'only the ally gets a summon for this knockdown');
+
+    const thread = p1.data.skills[2];
+    hit(g, p1, target, thread, { hit: new Set() });
+    hit(g, ally, target, thread, { hit: new Set() });
+    const tethers = target.mods.filter(m => m.kind === 'tether' && m.left > 0);
+    assert.deepEqual(tethers.map(m => m.from), [ally.id], 'a new tether replaces the old caster');
+  }
+  // U: tied, ticking; closing in cuts it
+  {
+    const { g, p1, p2 } = fresh(640);
+    g.attack(p1, 2);
+    run(g, .5);
+    assert.ok(p2.mods.some(m => m.kind === 'tether' && m.left > 0), 'the thread ties them');
+    const hp = p2.hp;
+    run(g, 1);
+    assert.ok(hp - p2.hp >= 6, 'the thread ticks: ' + (hp - p2.hp).toFixed(1));
+    p2.x = p1.x + 80;
+    run(g, .05);
+    assert.ok(!p2.mods.some(m => m.kind === 'tether' && m.left > 0), 'closing in cuts it');
+    assert.ok(!g.effects.some(e => e.type === 'morpheus-tether' && e.life > 0), 'and the line goes');
+  }
+  // I: asleep; another hit wakes them with the 噩梦 bite
+  {
+    const { g, p1, p2 } = fresh(560);
+    g.projectiles.length = 0;
+    g.attack(p1, 3);
+    run(g, 1.2);
+    assert.ok(p2.root > 0 && p2.rootMark === 'morpheus-dream', 'the bubble puts them to sleep');
+    const hp = p2.hp;
+    p1.x = p2.x - 90;
+    p1.cooldowns[0] = 0;
+    g.attack(p1, 0);
+    run(g, .3);
+    assert.equal(p2.root, 0, 'a hit wakes them');
+    assert.ok(hp - p2.hp > 30, '噩梦: the jab and the wake both land: ' + (hp - p2.hp).toFixed(1));
+    assert.ok(g.effects.some(e => e.type === 'morpheus-wake'), 'the spiral shatters');
+  }
+  {
+    const { g, p1, p2 } = fresh(560);
+    g.projectiles.length = 0;
+    g.attack(p1, 3);
+    run(g, 1.2);
+    assert.ok(p2.root > 0, 'asleep');
+    const hp = p2.hp;
+    run(g, 2);
+    assert.equal(p2.root, 0, 'wakes on the clock');
+    assert.equal(p2.hp, hp, 'a sleep that runs out costs nothing');
+  }
+  {
+    const { g, p1, p2 } = fresh(560, at('sakiko'));
+    g.projectiles.length = 0;
+    g.attack(p1, 3);
+    run(g, 1.2);
+    assert.ok(p2.root > 0 && p2.root < 1.6 * .75, '丰川祥子 sleeps shorter: ' + p2.root.toFixed(2));
+  }
+  // I through a guard: the guard takes the damage, not the sleep
+  {
+    const { g, p1, p2 } = fresh(560);
+    g.projectiles.length = 0;
+    p2.facing = -1;
+    g.attack(p1, 3);
+    const hp = p2.hp;
+    for (let i = 0; i < Math.round(1.2 / STEP); i++) { if (p2.root <= 0) { p2.blocking = true; p2.blockLeft = .2; } g.step(STEP); }
+    assert.ok(p2.root > 0 && p2.rootMark === 'morpheus-dream', 'asleep behind the guard');
+    assert.ok(hp - p2.hp < 15, 'the guard took the damage: ' + (hp - p2.hp).toFixed(1));
+  }
+  {
+    const { g, p1, p2 } = fresh();
+    p2.guard = 1;
+    p2.blocking = true;
+    hit(g, p1, p2, p1.data.skills[3], { hit: new Set() });
+    assert.ok(p2.guardBroken > 0 && p2.root > 0, 'a guard-breaking bubble still puts the target to sleep');
+    p2.root = STEP / 2;
+    hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
+    assert.ok(g.effects.some(e => e.type === 'morpheus-wake'), 'a hit on the last fraction of sleep still triggers the nightmare');
+
+    p2.blocking = true;
+    p2.guard = 100;
+    p2.guardBroken = 0;
+    p2.parry = .1;
+    hit(g, p1, p2, p1.data.skills[3], { hit: new Set() });
+    assert.equal(p2.root, 0, 'a perfect block prevents the sleep');
+  }
+  // O: the ring bites and slows, and one stays
+  {
+    const { g, p1, p2 } = fresh(620);
+    const hp = p2.hp;
+    g.attack(p1, 4);
+    run(g, 1.5);
+    assert.ok(hp - p2.hp >= 14, 'the ring bites: ' + (hp - p2.hp).toFixed(1));
+    assert.ok(p2.mods.some(m => m.kind === 'slow' && m.left > 0), 'and slows');
+    run(g, 1);
+    assert.equal(karl(g).length, 2, 'one of the ring stays');
+  }
+  // L: into the wall, off the screen, back in from the other side
+  {
+    const { g, p1, p2 } = fresh(520);
+    p1.energy = 180;
+    const hp = p2.hp;
+    g.attack(p1, 5);
+    let hidden = false, wall = false;
+    for (let i = 0; i < Math.round(4 / STEP); i++) {
+      g.step(STEP);
+      if (violetHidden(p1)) hidden = true;
+      if (Math.abs(p2.x - X_MAX) < 1) wall = true;
+    }
+    assert.ok(hidden, 'she is drawn on the dog, not on foot');
+    assert.ok(wall, 'pushed into the wall');
+    assert.ok(hp - p2.hp > 90, 'push and slam: ' + (hp - p2.hp).toFixed(1));
+    assert.ok(p1.x < 400, 'back in from the other side: ' + p1.x.toFixed(0));
+    assert.equal(p1.attack, null, 'and off the dog');
+    assert.ok(!g.effects.some(e => e.type === 'morpheus-ride' && e.life > 0), 'the dog is gone');
+    assert.equal(karl(g).length, 2, 'the knockdown called a 卡尔顿');
+  }
+  {
+    const { g, p1, p2 } = fresh(900);
+    p2.y = FLOOR - 200; p2.vy = 0;
+    p1.energy = 180;
+    g.attack(p1, 5);
+    run(g, 4);
+    assert.equal(p1.attack, null, 'a run that meets nobody still comes home');
+    assert.ok(p1.x < 400, 'from the other side: ' + p1.x.toFixed(0));
+  }
+  // L through a guard: pushed all the same, the guard worn down on the way, the wall lands
+  {
+    const { g, p1, p2 } = fresh(X_MAX - 5);
+    p1.x = X_MAX - 125;
+    p1.energy = 180;
+    g.keyDown(CONTROLS[1].block);
+    g.step(STEP);
+    g.attack(p1, 5);
+    const seed = new Rng(1);
+    for (let i = 0; i < Math.round(1.5 / STEP) && !violetHidden(p1); i++) g.step(STEP);
+    assert.ok(violetHidden(p1), 'the ride reached its running pose');
+    loadGame(g, seed, dumpGame(g, seed));
+    for (let i = 0; i < Math.round(2 / STEP) && p2.knocked <= 0; i++) g.step(STEP);
+    assert.ok(p2.guardBroken > 0 && p2.knocked > 0, 'a held guard breaks before the slam even when cornered');
+    run(g, 2);
+    assert.ok(p1.x < 400 && !p1.attack, 'the ride returns after restoring the active cast');
+  }
+  // a foe's swing pops a 卡尔顿 and it rams them
+  {
+    const { g, p1, p2 } = fresh(600);
+    const k = karl(g)[0];
+    k.ticked = 99;
+    run(g, .5);
+    p2.x = k.x - 70; p2.facing = 1;
+    const hp = p2.hp;
+    p2.cooldowns[0] = 0; g.attack(p2, 0);
+    run(g, .2);
+    assert.equal(karl(g).length, 0, 'popped');
+    assert.ok(p2.hp < hp, 'and it rams them on the way out');
+    void p1;
+  }
+  {
+    const { g, p1, p2 } = fresh();
+    const k = karl(g)[0];
+    k.x = p1.x;
+    k.y = FLOOR - 80;
+    const skill = { ...p2.data.skills[0], type: 'projectile' as const, fx: 'probe-shot' };
+    const q = { ...k, owner: p2.id, skill, fx: skill.fx, settled: false, hit: new Set<number>() };
+    g.projectiles.push(q);
+    const hp = p1.hp;
+    g.step(STEP);
+    assert.ok(!g.projectiles.includes(k) && !g.projectiles.includes(q), 'a shot and the Karlton it strikes are both removed');
+    assert.equal(p1.hp, hp, 'the cancelled shot cannot hit the owner on the same step');
   }
 }
 

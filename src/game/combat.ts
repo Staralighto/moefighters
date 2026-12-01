@@ -5,7 +5,7 @@ import type { Effect, FightGame, Projectile, SealVolley } from './game.ts';
 import { CONTROLS, FLOOR, GRAVITY, H, SIDE, W, X_MAX, X_MIN, clamp } from './constants.ts';
 import { attackPhase } from './animState.ts';
 import { BUSHIDO_TAIL, clipFor, DRUM_SLUMP, drumRow, PAW, PAW_FAIL, PAW_HITS, pawRow, pawTime, ROLL, ROLL_BEATS, ROLL_MAX, ROLL_MIN, ROLL_SLUMP, ROLL_THROW, rollGap, SELFIE, SELFIE_HOLD, SELFIE_LUNGE, SELFIE_SNAP, SELFIE_TAIL, IAIDO_DECIDE, IAIDO_GAP, IAIDO_HITS, IAIDO_PHASE, IAIDO_RECOVER, IAIDO_WAVE_GAP, iaidoCharge, RIOT_GAP, RIOT_HITS, ROOFTOP_DIVE, TEA_PHASE, TEA_RECOVER, FEIGN_TAIL, COFFIN_OUT, COFFIN_TIP, RING_BIG, RING_FIRST, RING_GAP, RING_SMALL, RING_SMALLS, PRACTICE_HITS, practiceBeat, SKIP_HOP, SKIP_MAX, SKIP_MIN, SKIP_TAIL, MINE_FUSE, ENCORE, ENCORE_FACE, ENCORE_GONE, BURDEN_Y, UNBOWED_STEP, UNBOWED_MAX, PIGGY, PIGGY_DASH, PIGGY_CARRY, PIGGY_TAIL, PIGGY_BACK_X, PIGGY_BACK_Y, HUG, HUG_LUNGE, HUG_FIRST, HUG_GAP, HUG_TAIL, MEAL_GRACE, FAMILY, FAMILY_MEMBERS, FAMILY_LUNGE, FAMILY_FINALE, FAMILY_ZONE_AHEAD, FAMILY_ZONE_R, FAMILY_TAIL, familyLife, BLOOD, OBLIVION, TWIN_MOON, TWIN_PHASE, PUFF, PUFF_BLINK, PUFF_ARRIVE, PUFF_REACH, PUFF_STOP, PUFF_HOP, PUFF_BEAT, PUFF_CUT, PUFF_TAIL, EAR, EAR_DECIDE, EAR_PALM_HITS, EAR_PALM_GAP, EAR_PALM, EAR_KNEE, EAR_TAIL, EAR_GLINT, MIKU_EYE, PLAY, PLAY_DASH, PLAY_PASS, PLAY_THROUGH, PLAY_SLASHES, PLAY_BYE, PLAY_THOUGHT, PLAY_EAR_AT, PLAY_EAR_HOLD, PLAY_FIGURES, PLAY_CURTAIN, WIDE, WIDE_DASH, WIDE_DROPS, WIDE_BLAST, WIDE_POP, WIDE_TAIL, WIDE_APPLIANCE_LIFE, WIDE_SLOT, WIDE_ZONE_AHEAD, WIDE_ZONE_R, ENTRANCE, ENTRANCE_VY, ENTRANCE_REACH, ENTRANCE_HOP, ENTRANCE_TAIL, ENTRANCE_CHEER, CHERRY_MAX, CHERRY_R0, CHERRY_R_STEP, CHERRY_HOLD_MAX, CHERRY_TAIL, CHIERI_BUN, ASSEMBLE, ASSEMBLE_PULL, ASSEMBLE_BEAT, ASSEMBLE_FINALE, ASSEMBLE_STOP, ASSEMBLE_TAIL, ASSEMBLE_WHIFF, LEAGUE_BOARD_Y, HEART_TIERS, HEART_GAP, heartTier, YOMOGI_CHEST, YOMOGI_EYE, HIDE, HIDE_REACH, HIDE_GAP, HIDE_HOP, HIDE_TRAVEL, HIDE_WAIT, HIDE_PUNCH, HIDE_TAIL, PALM_FIST, RADAR, RADAR_WAIT, RADAR_BURST, RADAR_TAIL, SHADOW, SHADOW_SCARE, SHADOW_DASH, SHADOW_BEATS, SHADOW_PAUSE, SHADOW_TAIL, SHADOW_SCALE, SHADOW_OFF, SHADOW_GAP, SHADOW_LET, SHADOW_POSE, FLIGHT, FLIGHT_CARRY, FLIGHT_WHIFF, FLIGHT_TAIL, FLIGHT_RISE, FLIGHT_TRAVEL, FLIGHT_HOP, WITHDRAW, WITHDRAW_LUNGE, WITHDRAW_FIRST, WITHDRAW_GAP, WITHDRAW_YANKS, WITHDRAW_TAIL, SUITS_REVEAL } from '../render/clips.ts';
-import { SCRIPTS } from './scripts.ts';
+import { KNOCKDOWN_WATCHERS, SCRIPTS } from './scripts.ts';
 import { holdUlt, ultSource } from './ult.ts';
 import { noteJab, walled } from './ai.ts';
 // MASKING's four moves register themselves on SCRIPTS (after scripts.ts, which this line follows).
@@ -27,6 +27,7 @@ import './subaru.ts';
 import './tomo.ts';
 import './rupa.ts';
 import './tensora.ts';
+import './morpheus.ts';
 import { swayOff } from './momoka.ts';
 import './kaoru.ts';
 import './hagumi.ts';
@@ -533,6 +534,9 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
   // 我会保护小睦: every hitstun this defender takes runs through the stack multiplier.
   const hitStun = (v: number) => v * defender.stunMul;
   const wasRooted = defender.root > 0;
+  const wasDown = defender.knocked > 0;
+  const attackingMove = SCRIPTS[skill.fx];
+  let brokenRoot: string | undefined;
   const wasSlow = defender.slow > 0;
   let holdStill = wasRooted;
   const dir = defender.x >= originX ? 1 : -1;
@@ -741,6 +745,7 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
         // only outside hits count toward the early shake-off.
         defender.rootHits++;
         if (defender.rootHits >= defender.rootBreak) {
+          brokenRoot = defender.rootFx;
           defender.root = 0;
           defender.rootHits = 0;
           holdStill = false;
@@ -767,7 +772,7 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
       // 异常: data on the skill, the same clean-hit gate as 减速 and 定身. A freeze holds the body
       // still and takes the place of the hit's own pose.
       const status = skill.status;
-      const froze = status?.length && applyStatus(g, attacker, defender, skill, SCRIPTS[skill.fx]?.hitStatus?.(g, defender, status, attacker) ?? status);
+      const froze = status?.length && applyStatus(g, attacker, defender, skill, attackingMove?.hitStatus?.(g, defender, status, attacker) ?? status);
       if (froze) {
         defender.stun = hitStun(.25);
         holdStill = true;
@@ -790,7 +795,7 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
         }
         g.text('定身!', defender.x, defender.y - 195, '#ffd27a', .6, 20);
       } else {
-        const posed = SCRIPTS[skill.fx]?.hit?.(g, attacker, defender, source, dir);
+        const posed = attackingMove?.hit?.(g, attacker, defender, source, dir);
         if (posed === 'still') holdStill = true;
         if (!posed) {
         const pose = poseOf(skill);
@@ -942,7 +947,7 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
   noteBlow(g, defender, attacker, '', beforeReflect - attacker.hp);
   const rawKnock = skill.knock ?? (skill.type === 'light' ? 95 : skill.super ? 340 : 235);
   const knock = blocked && !skill.knockOnBlock ? 75 : rawKnock;
-  if (!quiet && !SCRIPTS[skill.fx]?.noKnock && defender.invuln <= 0 && !endured) defender.vx = dir * knock * (braced || superBrace ? .5 : 1);
+  if (!quiet && !attackingMove?.noKnock && defender.invuln <= 0 && !endured) defender.vx = dir * knock * (braced || superBrace ? .5 : 1);
   else if (skill.react?.forceKnock) defender.vx = dir * knock;
   if (holdStill) { defender.vx = 0; defender.vy = 0; }
   if (!crowd || crowdFirst) g.shake = quiet ? 0 : blocked ? (perfect ? 3 : 2) : skill.shake ?? (skill.super ? 12 : skill.type === 'heavy' ? 7 : 4);
@@ -959,6 +964,11 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
   if (!crowd || crowdFirst) {
     g.hitstop = quiet ? 0 : blocked ? (perfect ? PARRY_HITSTOP : .018) : juggleHit ? .085 : skill.hitstop ?? (skill.super ? .065 : skill.type === 'heavy' ? .065 : .032);
   }
+  attackingMove?.contact?.(g, attacker, defender, skill, blocked ? (perfect ? 'parry' : 'block') : undefined);
+  if (!wasDown && defender.knocked > 0 && defender.hp > 0) {
+    for (const watch of KNOCKDOWN_WATCHERS) watch(g, attacker, defender);
+  }
+  if (brokenRoot) SCRIPTS[brokenRoot]?.rootBroken?.(g, defender);
   return true;
 }
 
@@ -3932,13 +3942,13 @@ SCRIPTS['coffin'] = Object.assign(SCRIPTS['coffin'] ?? {}, {
 
 /** Nearest living foe in front of her, closer than `reach`. One pass and no allocation: 打水漂 asks
  *  every step, where g.opponents() would build a fresh array 120 times a second. */
-export function foeAhead(g: FightGame, f: Fighter, reach = Infinity): Fighter | undefined {
+export function foeAhead(g: FightGame, f: Fighter, reach = Infinity, accept?: (o: Fighter) => boolean): Fighter | undefined {
   let best: Fighter | undefined;
   let bestGap = reach;
   for (const o of g.fighters) {
     if (!g.isEnemy(f, o) || o.hp <= 0 || o.echo) continue;
     const gap = (o.x - f.x) * f.facing;
-    if (gap > 0 && gap < bestGap) { bestGap = gap; best = o; }
+    if (gap > 0 && gap < bestGap && (!accept || accept(o))) { bestGap = gap; best = o; }
   }
   return best;
 }
@@ -6675,6 +6685,7 @@ function afterWhale(g: FightGame, p: Projectile): boolean {
 
 export function stepProjectiles(g: FightGame, dt: number): void {
   for (const p of g.projectiles) {
+    if (p.life <= 0) continue;
     p.life -= dt;
     p.age += dt;
     if (SCRIPTS[p.fx]?.shot?.(g, p, dt)) continue;

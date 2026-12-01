@@ -326,6 +326,11 @@ export const PORTRAITS: Record<string, { v: string; h: string; face: readonly [n
     "h": "2d1824e0",
     "face": [0.46, 0.151]
   },
+  "morpheus": {
+    "v": "v1",
+    "h": "e294d810",
+    "face": [0.48, 0.153]
+  },
   "bocchi": {
     "v": "v1",
     "h": "3c7ec9d9",
