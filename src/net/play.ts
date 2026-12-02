@@ -170,6 +170,7 @@ let ease = new Map<string, { fx: number; fy: number; tx: number; ty: number }>()
 let easeAt = 0;
 let easeSpan = SNAP_MS;
 let lastPaintAt = 0;
+let lastHudAt = 0;
 let lastLocalActAt = 0;
 let p2SoftOffset: SoftOffset = { dx: 0, dy: 0 };
 let p2OffsetApplied = false;
@@ -232,6 +233,7 @@ function reset(): void {
   ease = new Map();
   easeAt = 0;
   lastPaintAt = 0;
+  lastHudAt = 0;
   lastLocalActAt = 0;
   p2SoftOffset = { dx: 0, dy: 0 };
   p2OffsetApplied = false;
@@ -667,7 +669,7 @@ function publish(g: FightGame, now: number): void {
   const b = snapAck && n - snapAck < 60 ? snapAck : 0;
   const { changes, gone } = diffState(b ? sent.get(b)! : null, cur);
   sent.set(n, cur);
-  for (const key of [...sent.keys()]) if (key < Math.min(snapAck, n - 60)) sent.delete(key);
+  for (const key of sent.keys()) if (key < n - 60) sent.delete(key);
   events = events.filter(e => e[0] > eventAck);
   const ev = JSON.stringify(events);
   const groups = splitParts(n, b, changes, gone, ev.length);
@@ -1037,7 +1039,10 @@ export function netAfter(g: FightGame, now: number): void {
   }
   guestFrame(g, now);
   report(g, now);
-  ui?.hud(g);
+  if (!lastHudAt || lastPaintAt === now || now - lastHudAt >= 70) {
+    lastHudAt = now;
+    ui?.hud(g);
+  }
 }
 
 export function queueGuestState(n: number, s: WireState, ts?: number, ev?: FxEvent[]): void {

@@ -97,6 +97,7 @@ SCRIPTS['ako-chant'] = {
 
 /** Broken while stuck: the strip shatters, she says 「呜……」, and half the wait comes back. */
 STEP_WATCHERS.push((g, f) => {
+  if (!f.mods.length) return;
   const m = f.mods.find(x => x.kind === 'chant' && x.left > 0);
   if (!m) return;
   if (f.attack && f.attack.skill.fx === 'ako-chant') return;

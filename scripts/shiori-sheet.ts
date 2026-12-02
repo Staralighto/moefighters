@@ -16,7 +16,7 @@ import { DIMS, NECK, SHEET_SCALE, torsoPoints, torsoRadii, type Pt } from '../sr
    J is a palm push, K a hanging-foot sweep kick.
    Every common cell is empty-handed; every special cell carries the book except O's prayer and release. The slim build.
    Colour blocks only: hair, clothes and shoes belong to the img2img prompt.
-   `--svg <dir>` writes the SVGs there (rasterize with sharp, see docs/shiori-prompts.md). */
+   `--svg <dir>` writes the SVGs there (rasterize with sharp). */
 
 type Limb = [number, number];
 interface Pose {

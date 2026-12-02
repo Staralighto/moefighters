@@ -9,8 +9,12 @@ import { unbowedRage, violetHidden } from '../game/combat.ts';
 import { BURDEN_Y, encoreDark, IAIDO_PHASE, iaidoCharge, RARE_TIME, RARE_Y, UNBOWED_MAX, unbowedStacks } from './clips.ts';
 import { drawBanSign, drawCombo, drawEffect, drawMoonlight, drawGauge, drawHoldNote, drawKuji, drawLayerBass, drawParticles, drawProjectile, drawRainbowBack, drawRainbowFront, drawRootFx, drawSister, drawTexts, drawWheel, UI_FONT, zoomAbout } from './fx.ts';
 import { cameraView } from '../ui/battleCamera.ts';
+import { chunk } from '../assets/chunk.ts';
 import { isLiteFx } from './fxQuality.ts';
-import { drawFinale } from './finale.ts';
+type FinaleDrawer = typeof import('./finale.ts').drawFinale;
+let finaleDrawer: FinaleDrawer | null = null;
+let finaleLoading = false;
+export function setFinaleDrawer(fn: FinaleDrawer): void { finaleDrawer = fn; }
 import { SAKIKO_BACK, SAKIKO_SCREEN_BACK } from './sakikoFx.ts';
 import { MIKU_BACK, MIKU_SCREEN_BACK } from './mikuFx.ts';
 import { drawStatusAuras, statusBodyOf } from './statusMarks.ts';
@@ -91,7 +95,7 @@ const HOVER_AURA: Record<string, (c: CanvasRenderingContext2D, f: Fighter, lift:
 const BACK_FX = new Set([...SHIORI_BACK, 'coffin', 'stage-lights', 'spotlight', 'nagi-sea', 'encore-spot', 'family-lineup', 'family-zone', 'family-door', ...SAKIKO_BACK, ...MIZUHO_BACK, ...MIKU_BACK, ...SHIZUKU_BACK, ...CHIERI_BACK, ...YOMOGI_BACK, ...MASKING_BACK, ...TAE_BACK, ...SAAYA_BACK, ...HIMARI_BACK, ...TOMOE_BACK, ...TSUGUMI_BACK, ...KAORU_BACK, ...HAGUMI_BACK, ...TOKO_BACK, ...RUI_BACK, ...NANAMI_BACK, ...CHISATO_BACK, ...MAYA_BACK, ...BOCCHI_BACK, ...LOCK_BACK, ...KANON_BACK, ...AKO_BACK, ...RINKO_BACK, ...RIMI_BACK, ...ANON_BACK, ...UMIRI_BACK, ...NINA_BACK, ...MOMOKA_BACK, ...SUBARU_BACK, ...TOMO_BACK, ...RUPA_BACK, ...TENSORA_BACK, ...MORPHEUS_BACK, ...KITA_BACK, ...RYO_BACK]);
 /** Screen-space layers that ignore the body zoom: behind every body, and in front of them. */
 const SCREEN_BACK = new Set(['encore-stage', 'family-dim', ...SAKIKO_SCREEN_BACK, ...MIZUHO_SCREEN_BACK, ...MIKU_SCREEN_BACK, ...YOMOGI_SCREEN_BACK, ...MASKING_SCREEN_BACK, ...TAE_SCREEN_BACK, ...SAAYA_SCREEN_BACK, ...HIMARI_SCREEN_BACK, ...TOMOE_SCREEN_BACK, ...TSUGUMI_SCREEN_BACK, ...NIJIKA_SCREEN_BACK, ...KITA_SCREEN_BACK, ...RYO_SCREEN_BACK, ...NINA_SCREEN_BACK, ...MOMOKA_SCREEN_BACK, ...TOMO_SCREEN_BACK, ...RUPA_SCREEN_BACK, ...KAORU_SCREEN_BACK, ...HAGUMI_SCREEN_BACK, ...CHISATO_SCREEN_BACK, ...MAYA_SCREEN_BACK, ...BOCCHI_SCREEN_BACK, ...LOCK_SCREEN_BACK, ...KANON_SCREEN_BACK, ...AKO_SCREEN_BACK, ...RINKO_SCREEN_BACK]);
-const SCREEN_FRONT = new Set(['encore-rain', 'encore-crowd', 'encore-call', 'slap-flash', ...CHIERI_SCREEN_FRONT, ...YOMOGI_SCREEN_FRONT, ...HIMARI_SCREEN_FRONT, ...TOMOE_SCREEN_FRONT, ...CHISATO_SCREEN_FRONT, ...MAYA_SCREEN_FRONT, ...AKO_SCREEN_FRONT, ...RINKO_SCREEN_FRONT, ...PAREO_SCREEN_FRONT, ...PAREO_SCREEN_FRONT, ...KITA_SCREEN_FRONT, ...SUBARU_SCREEN_FRONT]);
+const SCREEN_FRONT = new Set(['encore-rain', 'encore-crowd', 'encore-call', 'slap-flash', ...CHIERI_SCREEN_FRONT, ...YOMOGI_SCREEN_FRONT, ...HIMARI_SCREEN_FRONT, ...TOMOE_SCREEN_FRONT, ...CHISATO_SCREEN_FRONT, ...MAYA_SCREEN_FRONT, ...AKO_SCREEN_FRONT, ...RINKO_SCREEN_FRONT, ...PAREO_SCREEN_FRONT, ...KITA_SCREEN_FRONT, ...SUBARU_SCREEN_FRONT]);
 /** 安可是主唱的: the eye line on the 175 px body, measured up from the feet. */
 const ENCORE_EYE_Y = 152;
 
@@ -104,20 +108,22 @@ export function superZoom(p: number): number {
   return 1 - k * k * (3 - 2 * k);
 }
 
+const teamSideBuf = new Map<string, number>();
+
 /** On when one side has two real fighters, or the same character stands on both sides.
  *  2v2 and the 2-on-1 激战 are the first case; a 1v1 mirror match is the second.
  *  Minions and echoes are not real fighters; a minion still completes a mirror pair. */
 export function teamGlowOn(g: { fighters: { team: number; minion?: boolean; echo?: boolean; mob?: unknown; data: { id: string } }[] }): boolean {
-  const n = [0, 0];
-  const side = new Map<string, number>();
+  let n0 = 0, n1 = 0;
+  teamSideBuf.clear();
   for (const f of g.fighters) {
     if (f.mob) continue;
-    if (!f.minion && !f.echo) n[f.team]++;
-    const prev = side.get(f.data.id);
-    if (prev === undefined) side.set(f.data.id, f.team);
+    if (!f.minion && !f.echo) { if (f.team === 0) n0++; else n1++; }
+    const prev = teamSideBuf.get(f.data.id);
+    if (prev === undefined) teamSideBuf.set(f.data.id, f.team);
     else if (prev !== f.team) return true;
   }
-  return n[0] > 1 || n[1] > 1;
+  return n0 > 1 || n1 > 1;
 }
 
 let veilBuf: HTMLCanvasElement | undefined;
@@ -196,6 +202,8 @@ export class Renderer {
   private comboHud: HTMLElement | null | undefined;
   private musouPack: MusouArtPack | null = null;
   private musouCam = new MusouCam();
+  private orderBuf: Fighter[] = [];
+  private dreadBuf: Fighter[] = [];
 
   constructor(canvas: HTMLCanvasElement, views: Map<string, FighterView>, stage: StageData, images: ImageCache) {
     // The stage covers every pixel, so the page never needs to blend through the bitmap.
@@ -311,21 +319,44 @@ export class Renderer {
     const over = g.phase === 'roundend' || g.phase === 'finished';
     for (const f of g.fighters) stepHover(f, g.age, over && f.hp > 0 && g.opponents(f).length === 0);
     // 满气威压: a floating fighter with a full meter draws nearby foes' shadows toward her.
+    const dread = this.dreadBuf;
+    dread.length = 0;
+    for (const h of g.fighters) {
+      if (h.hp > 0 && hoverSpec(h)?.dread && hoverFull(h) > .01) dread.push(h);
+    }
     const pullOf = (f: Fighter): number => {
+      if (!dread.length) return 0;
       let dx = 0;
-      for (const h of g.fighters) {
-        const d = hoverSpec(h)?.dread;
-        if (!d || h.hp <= 0 || !g.isEnemy(f, h)) continue;
+      for (const h of dread) {
+        const d = hoverSpec(h)!.dread!;
+        if (!g.isEnemy(f, h)) continue;
         const full = hoverFull(h);
         const gap = h.x - f.x, near = 1 - Math.abs(gap) / d;
-        if (full > .01 && near > 0) dx += Math.sign(gap) * full * Math.min(1, near * 1.6) * 18;
+        if (near > 0) dx += Math.sign(gap) * full * Math.min(1, near * 1.6) * 18;
       }
       return dx;
     };
+    let hasBatchMobShadows = false;
     for (const f of g.fighters) {
       if (violetHidden(f)) continue;
       // 卡牌模式：「远」的敌人站后排，影子跟着身体一起抬高、缩小。
       const dep = g.card?.depth(f);
+      if (f.mob && !dep) {
+        const air = Math.max(0, FLOOR - f.y);
+        const k = Math.max(.35, 1 - air / 260) * (.9 + f.mob.depth * .16) * (f.mob.elite ? 1.6 : 1);
+        const y = FLOOR - 6 + f.mob.depth * MOB_DEPTH;
+        const rx = 26 * bodyScale * k, ry = 5.5 * bodyScale * k;
+        if (visible && !visible(f.x, y, rx + 1, ry + 1)) continue;
+        if (!hasBatchMobShadows) {
+          hasBatchMobShadows = true;
+          c.fillStyle = '#05050c38';
+          c.beginPath();
+        }
+        c.moveTo(f.x + rx, y);
+        c.ellipse(f.x, y, rx, ry, 0, 0, Math.PI * 2);
+        continue;
+      }
+      if (hasBatchMobShadows) { c.fill(); hasBatchMobShadows = false; }
       if (dep) { c.save(); c.translate(f.x, FLOOR - dep.lift); c.scale(dep.k, dep.k); c.translate(-f.x, -FLOOR); }
       try {
       if (f.mob) {
@@ -351,6 +382,8 @@ export class Renderer {
       c.fill();
       } finally { if (dep) c.restore(); }
     }
+    if (hasBatchMobShadows) c.fill();
+    dread.length = 0;
     // 悬浮: her own look under her feet (a light pool on the floor, a few motes), behind every body.
     for (const f of g.fighters) {
       const aura = hoverSpec(f)?.aura;
@@ -359,34 +392,39 @@ export class Renderer {
       if (draw) zoomAbout(c, bodyScale, f.x, f.y, () => draw(c, f, hoverLift(f), hoverLevel(f), g.age, isLiteFx()));
     }
 
-    // 狼王来了: the dark veil and the moon pillar sit under every body, so the fighters stay lit.
-    for (const e of g.effects) if (e.type === 'moonlight') drawMoonlight(c, e, 'back');
-    // 寿来: the mark is painted on the floor, so it sits under every body.
-    for (const e of g.effects) if (e.type === 'lifedraw-mark') zoomAbout(c, bodyScale, e.x, e.y, () => drawEffect(c, e, this.images));
-    // 安可是主唱的: the house lights go down and the stage beams sweep behind every body.
-    for (const e of g.effects) if (SCREEN_BACK.has(e.type)) drawEffect(c, e, this.images);
-    // 康乃馨盛开之日 / 请成为主角吧♡: the coffin stands behind her and the spotlight falls behind the body it lights.
-    for (const e of g.effects) if (BACK_FX.has(e.type)) zoomAbout(c, bodyScale, e.x, e.y, () => fx(e));
+    const lite = isLiteFx();
+    const hasFx = g.effects.length > 0;
+    if (hasFx) {
+      // 狼王来了: the dark veil and the moon pillar sit under every body, so the fighters stay lit.
+      for (const e of g.effects) if (e.type === 'moonlight') drawMoonlight(c, e, 'back');
+      // 寿来: the mark is painted on the floor, so it sits under every body.
+      for (const e of g.effects) if (e.type === 'lifedraw-mark') zoomAbout(c, bodyScale, e.x, e.y, () => drawEffect(c, e, this.images));
+      // 安可是主唱的: the house lights go down and the stage beams sweep behind every body.
+      for (const e of g.effects) if (SCREEN_BACK.has(e.type)) drawEffect(c, e, this.images);
+      // 康乃馨盛开之日 / 请成为主角吧♡: the coffin stands behind her and the spotlight falls behind the body it lights.
+      for (const e of g.effects) if (BACK_FX.has(e.type)) zoomAbout(c, bodyScale, e.x, e.y, () => fx(e));
+    }
     if (g.card) g.card.drawBackFx(c, this.images);
 
-    const lite = isLiteFx();
-    // 人和挂在身上的特效绕脚放大。命中、弹道、粒子绕各自的落点放大，战场贴图不动。
-    for (const e of g.effects) {
-      if (e.type !== 'ghost' || e.fighter === undefined) continue;
-      // Lite draws only the fresher half of each trail; picked by age, so nothing blinks.
-      if (lite && e.life / e.max <= .5) continue;
-      // By id: a summoned teammate can leave mid-effect, so index lookups would alias or miss.
-      const f = g.fighters.find(x => x.id === e.fighter);
-      if (!f) continue;
-      // 梦想即力量！: ghosts stamped with a cell draw that frozen pose; the rest mirror the live one.
-      const pose = e.sheet ? { sheet: e.sheet, col: e.col ?? 0, row: e.row ?? 0, facing: e.facing ?? f.facing } : undefined;
-      zoomAbout(c, bodyScale * (e.scale ?? 1), e.x, e.y, () => this.view(f.data.id).draw(c, f, e.x, e.y, (e.alpha ?? .3) * (e.life / e.max), e.tint, undefined, pose));
-    }
-    // 彩虹色: the wash and the far bokeh sit behind the body and follow her head.
-    for (const e of g.effects) {
-      if (e.type !== 'rainbow-pop' || e.fighter == null) continue;
-      const f = g.fighterById(e.fighter);
-      if (f) zoomAbout(c, bodyScale, f.x, f.y, () => drawRainbowBack(c, e, f));
+    if (hasFx) {
+      // 人和挂在身上的特效绕脚放大。命中、弹道、粒子绕各自的落点放大，战场贴图不动。
+      for (const e of g.effects) {
+        if (e.type !== 'ghost' || e.fighter === undefined) continue;
+        // Lite draws only the fresher half of each trail; picked by age, so nothing blinks.
+        if (lite && e.life / e.max <= .5) continue;
+        // By id: a summoned teammate can leave mid-effect, so index lookups would alias or miss.
+        const f = g.fighterById(e.fighter);
+        if (!f) continue;
+        // 梦想即力量！: ghosts stamped with a cell draw that frozen pose; the rest mirror the live one.
+        const pose = e.sheet ? { sheet: e.sheet, col: e.col ?? 0, row: e.row ?? 0, facing: e.facing ?? f.facing } : undefined;
+        zoomAbout(c, bodyScale * (e.scale ?? 1), e.x, e.y, () => this.view(f.data.id).draw(c, f, e.x, e.y, (e.alpha ?? .3) * (e.life / e.max), e.tint, undefined, pose));
+      }
+      // 彩虹色: the wash and the far bokeh sit behind the body and follow her head.
+      for (const e of g.effects) {
+        if (e.type !== 'rainbow-pop' || e.fighter == null) continue;
+        const f = g.fighterById(e.fighter);
+        if (f) zoomAbout(c, bodyScale, f.x, f.y, () => drawRainbowBack(c, e, f));
+      }
     }
     // 滑行残影: a floating fighter gliding leaves two faint tinted copies of her glide cell where she just was.
     for (const f of g.fighters) {
@@ -402,7 +440,10 @@ export class Renderer {
       }
     }
     // 音浪无双：杂兵按纵深先画（主角永远压在人群上面），飞出去的残骸夹在杂兵和角色之间。
-    const order = [...g.fighters].sort((a, b) => Number(!a.mob) - Number(!b.mob) || (a.mob && b.mob ? a.mob.depth - b.mob.depth : 0) || Number(a.hp > 0) - Number(b.hp > 0) || a.y - b.y);
+    const order = this.orderBuf;
+    order.length = g.fighters.length;
+    for (let i = 0; i < g.fighters.length; i++) order[i] = g.fighters[i];
+    order.sort((a, b) => Number(!a.mob) - Number(!b.mob) || (a.mob && b.mob ? a.mob.depth - b.mob.depth : 0) || Number(a.hp > 0) - Number(b.hp > 0) || a.y - b.y);
     let debrisDrawn = !(g.mode === 'musou' && g.musou);
     // 卡牌模式：援护队友登场时不套队伍描边（阵营一眼就能看出来）。
     const teamRim = g.mode !== 'card' && teamGlowOn(g);
@@ -595,11 +636,14 @@ export class Renderer {
       });
       if (dep) c.restore();
     }
+    order.length = 0;
     // 彩虹色: the near bokeh floats in front of the body.
-    for (const e of g.effects) {
-      if (e.type !== 'rainbow-pop' || e.fighter == null) continue;
-      const f = g.fighterById(e.fighter);
-      if (f) zoomAbout(c, bodyScale, f.x, f.y, () => drawRainbowFront(c, e, f));
+    if (hasFx) {
+      for (const e of g.effects) {
+        if (e.type !== 'rainbow-pop' || e.fighter == null) continue;
+        const f = g.fighterById(e.fighter);
+        if (f) zoomAbout(c, bodyScale, f.x, f.y, () => drawRainbowFront(c, e, f));
+      }
     }
     for (const f of g.fighters) if (f.attack?.skill.fx === 'change') zoomAbout(c, bodyScale, f.x, f.y, () => drawHoldNote(c, f, g.opponents(f)));
     for (const p of g.projectiles) {
@@ -610,10 +654,12 @@ export class Renderer {
       });
     }
     for (const f of g.fighters) if (f.ban > 0 && f.hp > 0) zoomAbout(c, bodyScale, f.x, f.y, () => drawBanSign(c, f));
-    for (const e of g.effects) if (e.type !== 'ghost' && e.type !== 'lifedraw-mark' && e.type !== 'petal-rain' && e.type !== 'rainbow-pop' && e.type !== 'apparatus' && e.type !== 'moonlight' && !SCREEN_FRONT.has(e.type) && !SCREEN_BACK.has(e.type) && !BACK_FX.has(e.type)) zoomAbout(c, bodyScale, e.x, e.y, () => fx(e));
-    // Screen-space effects: the petal rain, the floor-to-sky pillar and the encore crowd must not grow with the body.
-    for (const e of g.effects) if (e.type === 'petal-rain' || e.type === 'apparatus' || SCREEN_FRONT.has(e.type)) drawEffect(c, e, this.images);
-    for (const e of g.effects) if (e.type === 'moonlight') drawMoonlight(c, e, 'front');
+    if (hasFx) {
+      for (const e of g.effects) if (e.type !== 'ghost' && e.type !== 'lifedraw-mark' && e.type !== 'petal-rain' && e.type !== 'rainbow-pop' && e.type !== 'apparatus' && e.type !== 'moonlight' && !SCREEN_FRONT.has(e.type) && !SCREEN_BACK.has(e.type) && !BACK_FX.has(e.type)) zoomAbout(c, bodyScale, e.x, e.y, () => fx(e));
+      // Screen-space effects: the petal rain, the floor-to-sky pillar and the encore crowd must not grow with the body.
+      for (const e of g.effects) if (e.type === 'petal-rain' || e.type === 'apparatus' || SCREEN_FRONT.has(e.type)) drawEffect(c, e, this.images);
+      for (const e of g.effects) if (e.type === 'moonlight') drawMoonlight(c, e, 'front');
+    }
     if (g.card) g.card.drawFrontFx(c, this.images);
     if (g.musou && visible) drawMusouFront(c, g, g.musou, visible);
     drawParticles(c, g.particles, bodyScale);
@@ -712,6 +758,13 @@ export class Renderer {
     const on = g.phase === 'finale' && g.finaleBy !== null;
     if (cv.hidden !== !on) cv.hidden = !on;
     if (!on) return;
+    if (!finaleDrawer) {
+      if (!finaleLoading) {
+        finaleLoading = true;
+        void chunk(() => import('./finale.ts')).then(m => { finaleDrawer = m.drawFinale; }).finally(() => { finaleLoading = false; });
+      }
+      return;
+    }
     const cw = cv.clientWidth, ch = cv.clientHeight;
     if (!cw || !ch) return;
     const dpr = backingScale(window.devicePixelRatio || 1, document.body.classList.contains('touch'), isLiteFx());
@@ -724,7 +777,7 @@ export class Renderer {
     // The killing frame as it sits on screen, in the overlay's pixels: the cut-in opens by freezing it.
     const gr = this.canvas.getBoundingClientRect(), or = cv.getBoundingClientRect();
     const k = w / (or.width || 1);
-    drawFinale(c, w, h, g, this.images, { img: this.canvas, x: (gr.left - or.left) * k, y: (gr.top - or.top) * k, w: gr.width * k, h: gr.height * k });
+    finaleDrawer(c, w, h, g, this.images, { img: this.canvas, x: (gr.left - or.left) * k, y: (gr.top - or.top) * k, w: gr.width * k, h: gr.height * k });
   }
 
   /** `?fps` readout for phone testing: the last sampled average frame gap, and the lite tier. */
@@ -786,7 +839,7 @@ export class Renderer {
     if (k >= 1) this.domainPrev = '';
   }
 
-  /** One filtered draw per backdrop size, not one per frame. */
+  /** One filtered draw per backdrop size, not one per frame. Capped at 3 (at most 2 crossfading). */
   private bakeDomain(src: string): HTMLCanvasElement | null {
     const size = this.canvas.width + 'x' + this.canvas.height;
     if (size !== this.domainBakeSize) {
@@ -794,7 +847,11 @@ export class Renderer {
       this.domainBakeSize = size;
     }
     const hit = this.domainBakes.get(src);
-    if (hit) return hit;
+    if (hit) {
+      this.domainBakes.delete(src);
+      this.domainBakes.set(src, hit);
+      return hit;
+    }
     const im = this.images.get(src);
     if (!im?.naturalWidth) return null;
     const cv = document.createElement('canvas');
@@ -806,6 +863,10 @@ export class Renderer {
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     g.drawImage(im, 0, 0, W, H);
+    if (this.domainBakes.size >= 3) {
+      const oldest = this.domainBakes.keys().next().value;
+      if (oldest !== undefined) this.domainBakes.delete(oldest);
+    }
     this.domainBakes.set(src, cv);
     return cv;
   }
@@ -926,7 +987,7 @@ export class Renderer {
     }
   }
 
-  private rims = new Map<CanvasImageSource, Map<string, HTMLCanvasElement>>();
+  private rims = new WeakMap<CanvasImageSource, Map<string, HTMLCanvasElement>>();
   /** 一张杂兵图集的纯色剪影（精英描边用），每张图每种颜色只烘一次。 */
   private mobRim(sheet: CanvasImageSource, color: string): HTMLCanvasElement {
     let byColor = this.rims.get(sheet);

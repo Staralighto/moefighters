@@ -10,7 +10,7 @@ import { DIMS, NECK, SHEET_SCALE, torsoPoints, torsoRadii, type Pt } from '../sr
    O 请成为主角吧♡ (half step back / open-hand "after you" / curtsy), L 康乃馨盛开之日 (hands folded
    on the chest, eyes closed / tipping back into the coffin / stepping out, head bowed with a sigh).
    Common is the shared empty-hand human sheet. coffin.png is the upright coffin prop (512×512), front face to
-   the screen (docs/houka-skill-plan.md). Colour blocks only: hair, dress and boots belong to the
+   the screen. Colour blocks only: hair, dress and boots belong to the
    img2img prompt, not the stick figure. */
 
 type Limb = [number, number];

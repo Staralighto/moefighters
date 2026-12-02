@@ -172,6 +172,11 @@ export class LockSession {
     this.lastLocal = this.delay - 1;
   }
 
+  private lastSendAt = 0;
+  private lastSentLocal = -1;
+  private lastSentHave = -1;
+  private lastSentRemote = -1;
+
   /** One display frame. Returns true when it is waiting on the other side. */
   frame(now: number): boolean {
     if (this.fallen) return false;
@@ -189,7 +194,8 @@ export class LockSession {
       this.acc -= TICK_MS;
       ran++;
     }
-    this.send(now);
+    const dirty = ran > 0 || this.lastLocal !== this.lastSentLocal || this.iHave !== this.lastSentHave || this.remoteHas !== this.lastSentRemote || this.pingT > 0;
+    if (dirty || !this.lastSendAt || now - this.lastSendAt >= TICK_MS) this.send(now);
     if (stalled) {
       // Waiting builds no backlog beyond a tick: the match freezes rather than racing after.
       this.acc = Math.min(this.acc, TICK_MS);
@@ -238,6 +244,10 @@ export class LockSession {
   }
 
   private send(now: number): void {
+    this.lastSendAt = now;
+    this.lastSentLocal = this.lastLocal;
+    this.lastSentHave = this.iHave;
+    this.lastSentRemote = this.remoteHas;
     // Contiguous up to lastLocal: always include the newest SEND_MAX pads so high RTT never starves recent ticks.
     const from = Math.max(this.remoteHas + 1, this.lastLocal - SEND_MAX + 1, 0);
     const q: [number, number[]][] = [];

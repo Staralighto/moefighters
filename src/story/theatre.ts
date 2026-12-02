@@ -706,43 +706,71 @@ function velvet(x0: number, x1: number, folds: number): CanvasGradient {
   return g;
 }
 
-function drawCurtains(): void {
+let curtainsBake: HTMLCanvasElement | null = null;
+let footlightsBake: HTMLCanvasElement | null = null;
+
+function ensureCurtainsBake(): void {
+  if (curtainsBake) return;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d')!;
+  const vel = (x0: number, x1: number, folds: number) => {
+    const g = c.createLinearGradient(x0, 0, x1, 0);
+    for (let i = 0; i <= folds * 2; i++) g.addColorStop(i / (folds * 2), i % 2 ? '#5a1430' : '#3a0b1f');
+    return g;
+  };
   const side = (dir: number) => {
-    ctx.save();
+    c.save();
     const w = 92;
-    ctx.beginPath();
-    if (dir > 0) { ctx.moveTo(0, 0); ctx.lineTo(w, 0); ctx.bezierCurveTo(w - 10, 260, w - 46, 420, w - 30, H); ctx.lineTo(0, H); }
-    else { ctx.moveTo(W, 0); ctx.lineTo(W - w, 0); ctx.bezierCurveTo(W - w + 10, 260, W - w + 46, 420, W - w + 30, H); ctx.lineTo(W, H); }
-    ctx.closePath(); ctx.clip();
-    ctx.fillStyle = velvet(dir > 0 ? 0 : W, dir > 0 ? w : W - w, 3); ctx.fillRect(0, 0, W, H);
-    const e = ctx.createLinearGradient(dir > 0 ? w - 40 : W - w + 40, 0, dir > 0 ? w : W - w, 0);
+    c.beginPath();
+    if (dir > 0) { c.moveTo(0, 0); c.lineTo(w, 0); c.bezierCurveTo(w - 10, 260, w - 46, 420, w - 30, H); c.lineTo(0, H); }
+    else { c.moveTo(W, 0); c.lineTo(W - w, 0); c.bezierCurveTo(W - w + 10, 260, W - w + 46, 420, W - w + 30, H); c.lineTo(W, H); }
+    c.closePath(); c.clip();
+    c.fillStyle = vel(dir > 0 ? 0 : W, dir > 0 ? w : W - w, 3); c.fillRect(0, 0, W, H);
+    const e = c.createLinearGradient(dir > 0 ? w - 40 : W - w + 40, 0, dir > 0 ? w : W - w, 0);
     e.addColorStop(0, '#00000000'); e.addColorStop(1, '#ff7aa833');
-    ctx.fillStyle = e; ctx.fillRect(0, 0, W, H);
-    ctx.restore();
-    ctx.save(); ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 3;
+    c.fillStyle = e; c.fillRect(0, 0, W, H);
+    c.restore();
+    c.save(); c.strokeStyle = '#e9c46a'; c.lineWidth = 3;
     const ty = 352, tx = dir > 0 ? 58 : W - 58;
-    ctx.beginPath(); ctx.moveTo(dir > 0 ? 0 : W, ty - 6); ctx.quadraticCurveTo(tx, ty + 10, tx + dir * 14, ty - 2); ctx.stroke();
-    ctx.restore();
+    c.beginPath(); c.moveTo(dir > 0 ? 0 : W, ty - 6); c.quadraticCurveTo(tx, ty + 10, tx + dir * 14, ty - 2); c.stroke();
+    c.restore();
   };
   side(1); side(-1);
-  ctx.save();
+  c.save();
   const n = 9, sw = W / n, top = 52, drop = 26;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, top);
-  for (let i = n - 1; i >= 0; i--) ctx.quadraticCurveTo(i * sw + sw / 2, top + drop * 2, i * sw, top);
-  ctx.closePath();
-  const vg = ctx.createLinearGradient(0, 0, 0, top + drop);
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(W, 0); c.lineTo(W, top);
+  for (let i = n - 1; i >= 0; i--) c.quadraticCurveTo(i * sw + sw / 2, top + drop * 2, i * sw, top);
+  c.closePath();
+  const vg = c.createLinearGradient(0, 0, 0, top + drop);
   vg.addColorStop(0, '#2a0716'); vg.addColorStop(1, '#5e1532');
-  ctx.fillStyle = vg; ctx.fill();
-  ctx.strokeStyle = '#e9c46a'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.restore();
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  c.fillStyle = vg; c.fill();
+  c.strokeStyle = '#e9c46a'; c.lineWidth = 2; c.stroke();
+  c.restore();
+  curtainsBake = cv;
+
+  const fl = document.createElement('canvas');
+  fl.width = W; fl.height = 60;
+  const fc = fl.getContext('2d')!;
+  fc.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 11; i++) {
-    const x = 150 + i * 98, y = H - 4;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, 46);
+    const x = 150 + i * 98, y = 56;
+    const g = fc.createRadialGradient(x, y, 0, x, y, 46);
     g.addColorStop(0, '#ffd98a30'); g.addColorStop(1, '#ffd98a00');
-    ctx.fillStyle = g; ctx.fillRect(x - 46, y - 46, 92, 92);
+    fc.fillStyle = g; fc.fillRect(x - 46, y - 46, 92, 92);
   }
-  ctx.restore();
+  footlightsBake = fl;
+}
+
+function drawCurtains(): void {
+  ensureCurtainsBake();
+  if (curtainsBake) ctx.drawImage(curtainsBake, 0, 0);
+  if (footlightsBake) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(footlightsBake, 0, H - 60);
+    ctx.restore();
+  }
 }
 
 /** 大幕：两扇从两侧合到中间，内缘一道金边。 */
@@ -1040,7 +1068,11 @@ function dimmed(img: HTMLCanvasElement): HTMLCanvasElement {
 }
 const CELLS: Record<Pose, [number, number]> = { idle: [0, 0], jump: [5, 0], block: [6, 0], hurt: [0, 1], down: [1, 1] };
 
+const wrapCache = new Map<string, string[]>();
 function wrap(chars: string[], width: number): string[] {
+  const key = `${ctx.font}|${Math.round(width)}|${chars.join('')}`;
+  const hit = wrapCache.get(key);
+  if (hit) return hit;
   const out: string[] = [];
   let cur = '';
   for (const ch of chars) {
@@ -1048,6 +1080,8 @@ function wrap(chars: string[], width: number): string[] {
     else cur += ch;
   }
   if (cur) out.push(cur);
+  if (wrapCache.size >= 64) wrapCache.clear();
+  wrapCache.set(key, out);
   return out;
 }
 

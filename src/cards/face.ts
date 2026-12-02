@@ -175,10 +175,25 @@ function silhouette(ctx: CanvasRenderingContext2D, mask: HTMLCanvasElement, colo
 }
 
 /* ---------- 通用牌：Q 版小人 + 场景光 + 现成道具 ---------- */
+const FACE_CACHE_MAX = 64;
+function lruGet<V>(map: Map<string, V>, key: string): V | undefined {
+  const hit = map.get(key);
+  if (hit !== undefined) { map.delete(key); map.set(key, hit); }
+  return hit;
+}
+function lruSet<V>(map: Map<string, V>, key: string, val: V): void {
+  if (map.has(key)) map.delete(key);
+  else if (map.size >= FACE_CACHE_MAX) {
+    const first = map.keys().next().value;
+    if (first !== undefined) map.delete(first);
+  }
+  map.set(key, val);
+}
+
 const litCache = new Map<string, HTMLCanvasElement>();
 function litPose(img: HTMLImageElement, tint: string, light: string): HTMLCanvasElement {
   const key = img.src + '|' + tint;
-  const hit = litCache.get(key);
+  const hit = lruGet(litCache, key);
   if (hit) return hit;
   const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
   const c = mk(w, h), x = c.getContext('2d')!;
@@ -188,7 +203,7 @@ function litPose(img: HTMLImageElement, tint: string, light: string): HTMLCanvas
   t.drawImage(img, 0, 0); t.globalCompositeOperation = 'destination-out'; t.drawImage(img, 0, 4);
   t.globalCompositeOperation = 'source-in'; t.fillStyle = light; t.fillRect(0, 0, w, h);
   x.globalAlpha = .45; x.globalCompositeOperation = 'lighter'; x.drawImage(top, 0, 0);
-  litCache.set(key, c);
+  lruSet(litCache, key, c);
   return c;
 }
 
@@ -326,7 +341,7 @@ function portraitImg(id: string): HTMLImageElement | null {
 
 export function renderArt(d: CardDef): HTMLCanvasElement {
   const key = d.base.replace(/\+$/, '');
-  const hit = artCache.get(key);
+  const hit = lruGet(artCache, key);
   if (hit) return hit;
   const cv = mk(W * DPR, H * DPR), ctx = cv.getContext('2d')!;
   ctx.scale(DPR, DPR);
@@ -351,7 +366,7 @@ export function renderArt(d: CardDef): HTMLCanvasElement {
     soft(ctx, W * .72, H * .46, 34, '#ffffff', .25);
     motes(ctx, 9, 130, 220, 50, 170, mix(color, '#ffffff', .6), d.slot * 7 + 3);
   }
-  if (ok) artCache.set(key, cv); else pending.add(key);
+  if (ok) lruSet(artCache, key, cv); else pending.add(key);
   return cv;
 }
 

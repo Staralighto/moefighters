@@ -51,7 +51,7 @@ let guidePad = 0;
 let guideForm = 0;
 /** Challenge stages swap the ROUND counter for the stage number; empty keeps the round. */
 let roundLabel = '';
-/** Battle movelist text density (docs/skill-desc-guide.md §1): 1 names only, 2 the standalone
+/** Battle movelist text density: 1 names only, 2 the standalone
  *  mechanic brief, 3 the nums line plus the same mechanics with their numbers. Cycles 2 → 3 → 1
  *  on the table button; tier 2 is the default because it is the only tier most players read. */
 const TIER_LABELS = ['说明：关', '说明：简述', '说明：详述'];

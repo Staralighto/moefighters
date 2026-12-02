@@ -3,21 +3,28 @@
 # in the background, so a slow link does not sit on a blank tab.
 /
   Cache-Control: public, max-age=0, stale-while-revalidate=604800
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
 
 /index.html
   Cache-Control: public, max-age=0, stale-while-revalidate=604800
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
 
 # The resource cache worker (public/sw.js) and the manifest it is fed. Always asked fresh, so a deploy reaches
 # every return visit; the browser also re-checks a worker at most once a day on its own.
 /sw.js
   Cache-Control: public, max-age=0, must-revalidate
+  X-Content-Type-Options: nosniff
 
 /asset-manifest.json
   Cache-Control: public, max-age=0, must-revalidate
+  X-Content-Type-Options: nosniff
 
 # Vite hashes these. The name changes when the bytes change.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
 
 # Same URL across deploys. A day in the browser cache, then a week of stale-while-revalidate,
 # so a return visit does not wait on a revalidation round trip.

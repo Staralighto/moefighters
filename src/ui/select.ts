@@ -175,7 +175,7 @@ interface SlotView {
   slot: number; name: string; tag: string; portrait: string; facing: 1 | -1;
 }
 
-/** Movelist card: the key chip, the name, and all three text tiers (docs/skill-desc-guide.md).
+/** Movelist card: the key chip, the name, and all three text tiers.
  *  Which tiers show is CSS: the select screen pins tier 3, the battle table picks via data-tier.
  *  Both the brief and the detail carry the full mechanic set; only the numbers differ. */
 export function skillHTML(c: CharacterData, pad = 0, touch = isTouch(), form = ''): string {

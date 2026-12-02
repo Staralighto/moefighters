@@ -250,8 +250,9 @@ function sync(): void {
   if (turned && on && !wasLand && !hubOpen() && seenPrep) openHub(seenPrep);
 }
 
-/** 选人页的画面（舞台立绘、名册）此刻在不在屏幕上：被大厅盖住、被后台页盖住时不画，备战子视图打开时照画。 */
+/** 选人页的画面（舞台立绘、名册）此刻在不在屏幕上：被大厅、后台页、卡牌模式或剧情盖住时不画，备战子视图打开时照画。 */
 export function selectOnScreen(): boolean {
+  if (document.body.classList.contains('card-mode-on') || root.classList.contains('story-on')) return false;
   if (hubOpen() === 'battle') return true;
   return !root.classList.contains('hub-covered') && !on;
 }

@@ -384,8 +384,12 @@ export interface HitSource { hit: Set<number>; pierce?: boolean }
 /** A hit or a grab eats the buffer. A breakout press stays, so the escape can still come out. */
 export function retainEscape(f: Fighter, superHit = false): void {
   if (superHit) f.hitBySuper = true;
-  if (!skillsOf(f).some(s => s.breakout)) { f.queue = []; return; }
-  f.queue = f.queue.filter(q => skillsOf(f)[q.index]?.breakout);
+  if (!f.queue.length) return;
+  if (!skillsOf(f).some(s => s.breakout)) { f.queue.length = 0; return; }
+  const skills = skillsOf(f);
+  let w = 0;
+  for (let i = 0; i < f.queue.length; i++) if (skills[f.queue[i].index]?.breakout) f.queue[w++] = f.queue[i];
+  f.queue.length = w;
 }
 
 /** A reversal cuts into ordinary attacks, even ones with timed invuln. */
@@ -422,7 +426,7 @@ const APPARATUS_SHARE = .8;
 function noteBlow(g: FightGame, attacker: Fighter, defender: Fighter, move: string, lost: number, skill?: Skill): void {
   if (lost <= 0 || !g.isEnemy(attacker, defender)) return;
   g.dealt[attacker.team] = (g.dealt[attacker.team] ?? 0) + lost;
-  if (defender.hp <= 0 && !defender.minion && !defender.echo && !g.teamAlive(defender.team)) {
+  if (defender.hp <= 0 && !defender.minion && !defender.echo && !defender.mob && !g.teamAlive(defender.team)) {
     g.roundFin[defender.team] = move;
     // 必杀收尾：不看招式名，看这一下是不是必杀状态里打出来的（ult.ts）。
     const by = ultSource(g, attacker, skill);
@@ -910,9 +914,9 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
   defender.hp = clamp(defender.hp - deviceHpLoss, 0, defender.data.hp);
   // 狼王来了: while it holds, a hit cannot take the last point. The relapse is not a hit, so it still can.
   if (has(defender, 'undying')) defender.hp = Math.max(Math.min(1, hpBefore), defender.hp);
-  noteDamage(g, defender, hpBefore - defender.hp);
+  if (!defender.mob) noteDamage(g, defender, hpBefore - defender.hp);
   if (hpBefore > defender.hp) for (const m of defender.mods) if (m.left > 0) m.hurt?.(g, defender, attacker, blocked);
-  if (hpBefore > defender.hp) wheatRoll(g, defender);
+  if (hpBefore > defender.hp && !defender.mob) wheatRoll(g, defender);
   if (defender.hp <= 0 && defender.deathSave > 0) {
     // 想成为人类: lethal damage stops at 1 hp, spends a charge, and clears the hit's locks. One sparks, no text.
     defender.deathSave--;
@@ -1001,9 +1005,10 @@ export function applyMelee(g: FightGame, f: Fighter, a: Attack): void {
   }
   meleeSweep.length = 0;
   const reach = s.range * (f.musouRangeMul ?? 1);
-  for (const o of g.fighters) if (g.isEnemy(f, o) && o.hp > 0 && !o.echo) meleeSweep.push(o);
-  // If nobody is in horizontal reach, even a disc cannot hit. Skip sorting the whole crowd on a whiff.
-  if (g.musou && !meleeSweep.some(o => Math.abs(o.x - f.x) < reach + girth(o))) return;
+  for (const o of g.fighters) {
+    if (g.isEnemy(f, o) && o.hp > 0 && !o.echo && Math.abs(o.x - f.x) < reach + girth(o)) meleeSweep.push(o);
+  }
+  if (!meleeSweep.length) return;
   // Insertion sort keeps the fighters' original order on ties.
   for (let i = 1; i < meleeSweep.length; i++) {
     const t = meleeSweep[i];
@@ -1722,8 +1727,7 @@ function pushTrail(p: Projectile, cap: number): void {
 }
 
 /** One clean hit. `pass` leaves the shot up; otherwise it pops. */
-function touchProjectile(g: FightGame, p: Projectile): void {
-  const owner = g.fighterById(p.owner);
+function touchProjectile(g: FightGame, p: Projectile, owner: Fighter | undefined = g.fighterById(p.owner)): void {
   if (!owner || p.settled || p.life <= 0) return;
   // Same filter as opponents(), without the per-shot array.
   for (const target of g.fighters) {
@@ -5676,10 +5680,10 @@ export function stepHeart(g: FightGame, f: Fighter, dt: number): void {
 
 /** 帝王引擎式误会: from 失控 up, a foe walking toward her inside the spec's dread walks at dreadMul. game.ts folds it
  *  into the stick. 1 for everyone else. */
-export function dreadMul(g: FightGame, f: Fighter, move: number): number {
+export function dreadMul(g: FightGame, f: Fighter, move: number, hosts: readonly Fighter[] = g.fighters): number {
   if (!move) return 1;
   let mul = 1;
-  for (const o of g.fighters) {
+  for (const o of hosts) {
     const spec = o.data.heart;
     if (!spec || !g.isEnemy(f, o) || o.hp <= 0 || o.gauge < HEART_TIERS[1]) continue;
     const dx = o.x - f.x;
@@ -6770,22 +6774,24 @@ export function stepProjectiles(g: FightGame, dt: number): void {
       g.effect('umiri-sip', owner.x, FLOOR, owner.data.color, .55);
     }
     if (owner && SCRIPTS[p.fx]?.seal) stepSeal(g, p, owner);
-    else touchProjectile(g, p);
+    else touchProjectile(g, p, owner);
   }
   // Opposing shots cancel each other. Owner lookups are hoisted: the pair loop ran two linear
   // scans per pair (~10k element visits a second during barrage supers) for the same answer.
-  const owners: (Fighter | undefined)[] = new Array(g.projectiles.length);
-  for (let i = 0; i < g.projectiles.length; i++) owners[i] = g.fighterById(g.projectiles[i].owner);
-  for (let i = 0; i < g.projectiles.length; i++) {
-    for (let j = i + 1; j < g.projectiles.length; j++) {
-      const p = g.projectiles[i], q = g.projectiles[j];
-      // Shots die on each other; the well is a zone, so shots pass through it.
-      // 剪 is the same kind of zone, the fuga arrow is a super nobody pecks down, the
-      // cruise shrugs pebbles off — but the juggle ball is mortal like any shot — and
-      // the falling wish star is the super's own body.
-      if (!p.settled && !q.settled && p.solid !== false && q.solid !== false && g.isEnemy(owners[i], owners[j]) && p.life > 0 && q.life > 0 && Math.abs(p.x - q.x) < 25 && Math.abs(p.y - q.y) < 27) {
-        p.life = q.life = 0;
-        g.sparks(p.x, p.y, '#fff', 12);
+  if (g.projectiles.length > 1) {
+    const owners: (Fighter | undefined)[] = new Array(g.projectiles.length);
+    for (let i = 0; i < g.projectiles.length; i++) owners[i] = g.fighterById(g.projectiles[i].owner);
+    for (let i = 0; i < g.projectiles.length; i++) {
+      for (let j = i + 1; j < g.projectiles.length; j++) {
+        const p = g.projectiles[i], q = g.projectiles[j];
+        // Shots die on each other; the well is a zone, so shots pass through it.
+        // 剪 is the same kind of zone, the fuga arrow is a super nobody pecks down, the
+        // cruise shrugs pebbles off — but the juggle ball is mortal like any shot — and
+        // the falling wish star is the super's own body.
+        if (!p.settled && !q.settled && p.solid !== false && q.solid !== false && g.isEnemy(owners[i], owners[j]) && p.life > 0 && q.life > 0 && Math.abs(p.x - q.x) < 25 && Math.abs(p.y - q.y) < 27) {
+          p.life = q.life = 0;
+          g.sparks(p.x, p.y, '#fff', 12);
+        }
       }
     }
   }

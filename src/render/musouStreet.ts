@@ -8,7 +8,7 @@ import { isLiteFx } from './fxQuality.ts';
 import type { CamView } from './musouCam.ts';
 import { BRIDGE_DECK, crowdHost, drawFeverCrowd } from './musouJuice.ts';
 
-/* 音浪无双的蒸汽波长街（docs/musou-items.md、GPT 生图规格总表）：
+/* 音浪无双的蒸汽波长街：
    - 天空、蒸汽波太阳、星星、地面霓虹网格：代码画，按曲风配色，网格跟拍推进；
    - 远景天际线 / 中景霓虹楼 / 近景街景：GPT 图（public/musou/bg/），每层拆成「楼体」和「霓虹遮罩」两张，
      遮罩按曲风染色后盖上去，拍点上一亮、FEVER 全亮；换歌时新旧两套颜色交叉淡化。

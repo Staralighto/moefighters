@@ -406,6 +406,7 @@ STEP_WATCHERS.push((g, f) => {
     g.effect('maya-shiver@apply', f.x, f.y, '#bfe6ff', .6, { follow: f.id, ox: 0, oy: 0 });
   }
   // A talk cut short (she was knocked out of it): let go at once.
+  if (f.mob || !g.effects.length) return;
   for (const e of g.effects) {
     if (e.type !== 'maya-orbit' || e.fighter !== f.id || e.life <= .15) continue;
     if (f.attack?.skill.fx !== 'maya-lecture' || f.attack.mode !== MAYA_TALK.held) e.life = .15;

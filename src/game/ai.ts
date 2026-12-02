@@ -187,8 +187,9 @@ export function stepAI(g: FightGame, dt: number): void {
     // 诗超绊 teammates always run the master brain, whatever the match difficulty is.
     // 舞台装置 has none of that: it swings on the easy tier, normals only (f.basic).
     const hard = f.minion ? (f.easyAI ? 0 : 2) : g.difficulty;
-    const o = aiTarget(g, f);
-    if (!o) continue;
+    let hasEnemy = false;
+    for (const v of g.fighters) if (g.isEnemy(f, v) && v.hp > 0 && !v.echo) { hasEnemy = true; break; }
+    if (!hasEnemy) continue;
     f.ai.block = Math.max(0, f.ai.block - dt);
     f.ai.press = Math.max(0, f.ai.press - dt * 2);
     const walls = reader(g, f);
@@ -215,6 +216,8 @@ export function stepAI(g: FightGame, dt: number): void {
     if (f.ai.wait > 0) continue;
     f.ai.wait = REACTION[hard] + g.random() * REACTION_JITTER[hard];
 
+    const o = aiTarget(g, f);
+    if (!o) continue;
     const dist = Math.abs(o.x - f.x);
     const dir = (Math.sign(o.x - f.x) || f.facing) as 1 | -1;
     const wall = f.x <= X_MIN + WALL ? -1 : f.x >= X_MAX - WALL ? 1 : 0;
@@ -224,7 +227,11 @@ export function stepAI(g: FightGame, dt: number): void {
       g.isEnemy(f, g.fighterById(p.owner)) && p.life > 0 && (f.x - p.x) * p.vx >= 0 &&
       Math.abs(p.x - f.x) < PROJECTILE_SIGHT[hard] && Math.abs(p.y - (f.y - 80)) < 95);
     // A swing that already came out is not a threat — it is a turn to take. See recovering().
-    const threatened = g.opponents(f).find(v => v.attack && !recovering(v) && Math.abs(v.x - f.x) < Math.min(240, v.attack.skill.range + 35));
+    let threatened: Fighter | undefined;
+    for (const v of g.fighters) {
+      if (!g.isEnemy(f, v) || v.hp <= 0 || v.echo) continue;
+      if (v.attack && !recovering(v) && Math.abs(v.x - f.x) < Math.min(240, v.attack.skill.range + 35)) { threatened = v; break; }
+    }
     const grabThreat = threatened?.attack?.skill.type === 'grab';
     const targetAirborne = o.y < FLOOR - 40;
     const floatH = FLOOR - o.y;
@@ -293,11 +300,13 @@ export function stepAI(g: FightGame, dt: number): void {
       continue;
     }
     // ponytail: reads attack.t, which a player never gets as data. Only answers in the last .22s of startup, so the dodge still covers the hit.
-    const startup = g.opponents(f).find(v => {
+    let startup: Fighter | undefined;
+    for (const v of g.fighters) {
+      if (!g.isEnemy(f, v) || v.hp <= 0 || v.echo) continue;
       const a = v.attack;
-      if (!a || a.t >= a.skill.start) return false;
-      return a.skill.start - a.t < .22 && Math.abs(v.x - f.x) < a.skill.range + 80;
-    });
+      if (!a || a.t >= a.skill.start) continue;
+      if (a.skill.start - a.t < .22 && Math.abs(v.x - f.x) < a.skill.range + 80) { startup = v; break; }
+    }
     if (startup && g.random() < READ_CHANCE[hard]) {
       const grab = startup.attack!.skill.type === 'grab';
       f.ai.move = 0;

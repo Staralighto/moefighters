@@ -1,4 +1,6 @@
-import type { CharacterData, FinaleSpec, Skill, StageData } from '../data/types.ts';
+import type { CharacterData, Skill, StageData } from '../data/types.ts';
+import { FINALE_DEAF, FINALE_HINT, FINALE_SOUND, FINALE_TIME, finaleCues } from './finaleMeta.ts';
+export { FINALE_CUES, FINALE_DEAF, FINALE_HINT, FINALE_SOUND, FINALE_TIME, finaleCues } from './finaleMeta.ts';
 import type { Attack, Fighter } from './fighter.ts';
 import { holdUlt, inUlt } from './ult.ts';
 import { DECAY_TIMERS, dropForm, formTune, gainEnergy, makeFighter, meterCap, skillsOf } from './fighter.ts';
@@ -21,32 +23,6 @@ import type { CardDirector } from '../cards/director.ts';
 
 export type Mode = 'cpu' | 'training' | 'team' | 'challenge' | 'musou' | 'card';
 export type Phase = 'intro' | 'fight' | 'finale' | 'roundend' | 'finished';
-
-/** 终幕: how long the cut-in holds the match (s), how long a press is ignored after it starts
- *  (players are still mashing at the kill), and how long the 「再点一次跳过」 prompt waits. */
-export const FINALE_TIME = 6.2;
-/** 终幕 sound cues, seconds into the cut-in. Every lead-in shares this beat: it reveals the
- *  picture at 2.7 s (render/finaleLeads.ts), the picture holds, the slash exit starts at 5.65 s. */
-/** 终幕 sound, kept sparse on purpose (2026-11-14): one long organ tone as the moon opens, the glass
- *  breaking at the break, silence everywhere else. sfx.ts still holds the other cues (finale() synth,
- *  FINALE_SAMPLES) and their recordings are archived in 素材/finale-sfx/. */
-export const FINALE_SOUND = true;
-export const FINALE_CUES: readonly (readonly [number, SfxKind])[] = [
-  [0.3, 'finale-rise'],
-  [2.35, 'finale-shatter'],
-];
-/** The cut-in's cues for this character: she may replace or silence a shared cue, and move the break's
- *  cue to her own reveal time (FinaleSpec.sfx). Sorted by time; a null kind plays nothing. */
-export function finaleCues(spec?: FinaleSpec): [number, SfxKind | null][] {
-  const own = spec?.sfx;
-  return FINALE_CUES.map(([at, kind]): [number, SfxKind | null] => {
-    if (own && kind === 'finale-rise' && 'rise' in own) return [at, own.rise ?? null];
-    if (own && kind === 'finale-shatter') return [own.shatterAt ?? at, 'shatter' in own ? own.shatter ?? null : kind];
-    return [at, kind];
-  }).concat((own?.extra ?? []).map(([at, kind]): [number, SfxKind | null] => [at, kind])).sort((a, b) => a[0] - b[0]);
-}
-export const FINALE_DEAF = .8;
-export const FINALE_HINT = 2;
 
 const passing = (f: Fighter): boolean => !!f.attack && !!SCRIPTS[f.attack.skill.fx]?.passThrough?.(f.attack);
 
@@ -360,6 +336,11 @@ export class FightGame {
   private lastBanner = '';
   /** Minion ids start past any real slot (team mode has 0-3): every id stays unique, so hit sets and holds never alias. */
   private minionSeq = 100;
+  /** Per-step cache of living heart-gauge fighters (矢仓蓬咲) so dreadMul stays O(1) in 150-mob Musou. */
+  private dreadHosts: Fighter[] = [];
+  private idMap = new Map<number, Fighter>();
+  private idMapStamp = -1;
+  private idMapGen = 0;
 
   constructor(characters: CharacterData[], options: GameOptions) {
     this.characters = characters;
@@ -375,11 +356,27 @@ export class FightGame {
     this.resetRound();
   }
 
+  /** Call after removing fighters from g.fighters directly (e.g. Musou reap) so idMap never holds stale refs. */
+  invalidateFighterIndex(): void { this.idMapGen++; }
+
   /* ---- queries ---- */
   isEnemy(a: Fighter | undefined, b: Fighter | undefined): boolean { return !!a && !!b && a.team !== b.team; }
   /** By id, never by array slot: a summoned teammate's id has nothing to do with its position. */
   fighterById(id: number): Fighter | undefined {
-    for (const f of this.fighters) if (f.id === id) return f;
+    const all = this.fighters;
+    if (id >= 0 && id < all.length && all[id].id === id) return all[id];
+    if (all.length <= 12) {
+      for (let i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+      return undefined;
+    }
+    if (this.idMapStamp !== this.idMapGen || this.idMap.size !== all.length) {
+      this.idMap.clear();
+      for (let i = 0; i < all.length; i++) this.idMap.set(all[i].id, all[i]);
+      this.idMapStamp = this.idMapGen;
+    }
+    const hit = this.idMap.get(id);
+    if (hit) return hit;
+    for (let i = 0; i < all.length; i++) if (all[i].id === id) { this.idMap.set(id, all[i]); return all[i]; }
     return undefined;
   }
   /** Echoes are nobody's target: not melee, not shots, not the AI, not a well's pull. */
@@ -473,6 +470,7 @@ export class FightGame {
       f.takenMul = m?.takenMul ?? 1;
       return f;
     });
+    this.invalidateFighterIndex();
     this.projectiles = [];
     this.sealVolleys = [];
     this.domains = [];
@@ -903,6 +901,8 @@ export class FightGame {
     if (this.mode !== 'card') stepAI(this, dt);
     this.stepEchos(dt);
     stepDomains(this, dt);
+    this.dreadHosts.length = 0;
+    for (const f of this.fighters) if (f.data.heart && f.hp > 0) this.dreadHosts.push(f);
     for (const f of this.fighters) this.stepFighter(f, dt);
     this.stepMinions(dt);
     if (this.mode === 'team' || this.mode === 'challenge') this.separate();
@@ -1180,6 +1180,7 @@ export class FightGame {
     const i = this.fighters.indexOf(m);
     if (i < 0) return;
     this.fighters.splice(i, 1);
+    this.invalidateFighterIndex();
     if (m.summoner != null) {
       const owner = this.fighterById(m.summoner);
       if (owner) clearMod(owner, 'noGain', 'summon');
@@ -1490,7 +1491,8 @@ export class FightGame {
       const beatMove = f.data.trait === 'beat' ? 1 + f.beatStacks * .02 : 1;
       const sprint = speedMul(f);
       // 帝王引擎式误会: walking at a 矢仓蓬咲 whose heart is out of control, the legs go.
-      f.x += move * f.data.speed * f.moveMul * beatMove * sprint * dreadMul(this, f, move) * factor * dt;
+      const dread = move && this.dreadHosts.length ? dreadMul(this, f, move, this.dreadHosts) : 1;
+      f.x += move * f.data.speed * f.moveMul * beatMove * sprint * dread * factor * dt;
       if (move && factor && grounded) f.walk += dt * 12; else f.walk = 0;
       // Every footfall (two per 0.5s stride, as clips.ts plays the walk) leaves the character's step mark.
       const step = f.data.aura?.step;

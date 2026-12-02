@@ -377,6 +377,7 @@ function selectLoop(now: number): void {
 }
 const selectVisibility = new MutationObserver(queueSelectFrame);
 selectVisibility.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+selectVisibility.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 selectVisibility.observe($('hub'), { attributes: true, attributeFilter: ['data-page'] });
 queueSelectFrame();
 
@@ -448,18 +449,20 @@ async function startGame(setup: MatchSetup): Promise<void> {
   let musouModule: typeof import('./musou/director.ts') | null;
   let Combat: typeof FightGame;
   let matchNet: typeof net;
+  let finaleModule: typeof import('./render/finale.ts') | null;
   try {
     // Online starts the instant it is ready: the cut only covers the load, it never holds a live match.
-    [missing, render, musouModule, { FightGame: Combat }, matchNet] = await withLoadTimeout(Promise.all([
+    [missing, render, musouModule, { FightGame: Combat }, matchNet, , , finaleModule] = await withLoadTimeout(Promise.all([
       preload(images, need), chunk(() => import('./render/renderer.ts')),
       setup.mode === 'musou' ? chunk(() => import('./musou/director.ts')) : null,
       chunk(() => import('./game/game.ts')), setup.online ? chunk(() => import('./net/play.ts')) : null,
       loadKujiFont(), setup.online ? Promise.resolve() : versusHeld(),
       // 终幕 textures bake here, behind the versus screen, not in the middle of a fight.
       setup.characters.some(c => c.finale)
-        ? chunk(() => import('./render/finale.ts')).then(m => { for (const c of setup.characters) if (c.finale) m.prewarmFinale(c.finale); })
-        : Promise.resolve(),
+        ? chunk(() => import('./render/finale.ts')).then(m => { for (const c of setup.characters) if (c.finale) m.prewarmFinale(c.finale); return m; })
+        : Promise.resolve(null),
     ]));
+    if (finaleModule) render.setFinaleDrawer(finaleModule.drawFinale);
   } catch (err) {
     wire?.close();
     if (gen !== startGen) return;

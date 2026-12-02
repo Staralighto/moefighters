@@ -375,6 +375,7 @@ SCRIPTS['rimi-roll'] = Object.assign(SCRIPTS['rimi-roll'] ?? {}, {
 
 /** A body left flat by a roll that is no longer running (she was knocked out of it, the round reset) springs back. */
 STEP_WATCHERS.push((g, f) => {
+  if (!f.mods.length) return;
   const m = f.mods.find(x => x.kind === 'flat' && x.left > 0);
   if (!m) return;
   const roller = m.from != null ? g.fighterById(m.from) : undefined;

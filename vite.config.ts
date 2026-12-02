@@ -164,7 +164,9 @@ function sourceHash(): string {
 }
 
 const localOnly = ['local', '素材', 'outputs', 'Claude outputs', '_transfer', 'docs', 'skills', 'asset-cache',
-  '.agents', '.aws', '.claude', '.codex', '.commandcode'].map(dir => `**/${dir}/**`);
+  '.agents', '.aws', '.claude', '.codex', '.commandcode', '.workbuddy-ai', 'scripts/__probe', 'story/_send',
+  '_tc', '_to_delete'].map(dir => `**/${dir}/**`);
+const localFiles = ['**/.zcodeignore', '**/story/state.json', '**/.cursor/settings.json'];
 
 export default defineConfig(({ command }) => ({
   define: { __NET_HASH__: JSON.stringify(sourceHash()) },
@@ -187,9 +189,9 @@ export default defineConfig(({ command }) => ({
     fs: {
       // Adding deny patterns replaces Vite's defaults. Keep those protections alongside repo-local files.
       deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der,jks}', '.npmrc', '.yarnrc.yml', '**/.git/**',
-        'credentials.json', 'secrets.json', 'id_rsa', 'id_ed25519', ...localOnly],
+        'credentials.json', 'secrets.json', 'id_rsa', 'id_ed25519', ...localOnly, ...localFiles],
     },
-    watch: { ignored: ['**/*venv*/**', '**/.venv/**', '**/__pycache__/**', '**/site-packages/**', ...localOnly] },
+    watch: { ignored: ['**/*venv*/**', '**/.venv/**', '**/__pycache__/**', '**/site-packages/**', ...localOnly, ...localFiles] },
   },
   // 依赖扫描只从游戏首页出发（默认会把项目里每个 .html 都当入口，包括 local/、素材/ 里的预览页和虚拟环境自带的网页）。
   optimizeDeps: { entries: ['index.html'] },

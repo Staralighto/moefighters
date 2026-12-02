@@ -10,7 +10,7 @@ import { DIMS, NECK, SHEET_SCALE, torsoPoints, torsoRadii, type Pt } from '../sr
    stomp / landing crouch), L 狼王来了 (kneel, hands at the collar / head thrown back howling /
    rising hunched into the wolf stance).
    Common is the shared empty-hand human sheet. wolf.png is the king sheet: same 8×3 grid and order
-   as common, every cell a wolf-form pose (docs/natsume-skill-plan.md §5). Colour blocks only: ears,
+   as common, every cell a wolf-form pose. Colour blocks only: ears,
    tail and claws belong to the img2img prompt, not the stick figure. */
 
 type Limb = [number, number];

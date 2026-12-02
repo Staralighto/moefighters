@@ -4,4 +4,4 @@ alwaysApply: false
 ---
 
 - 先按用户目标确定角色所需素材和范围。新角色基础内容完成后，集中交付 `docs/public/new-character-sop.md` 中 special、common-a、common-b 三份完整提示词，以及用户要求的附加素材提示词。模板是默认方法，用户明确要求优先，保持目标表格与动作描述的格位对应。
-- 新角色和色块制作走 `docs/new-character-sop.md`，已有 sprite 重制和补帧走 `docs/sprite-remake-sop.md`。
+- 新角色和色块制作走 `docs/public/new-character-sop.md`，已有 sprite 重制和补帧按 `AGENTS.md` 中的对应入口执行。

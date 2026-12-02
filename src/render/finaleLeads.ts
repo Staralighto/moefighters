@@ -1,11 +1,10 @@
 import { H, W } from '../game/constants.ts';
-import { noteGlyph } from './fx.ts';
 import type { FinaleFrame, FinaleLead } from './finale.ts';
 import { PINK_METEOR } from './finaleAnon.ts';
 
 /* 终幕 lead-ins, one per character, keyed by data.finale.fx. Each owns everything before her
    illustration and must land on the illustration's anchor (FinaleFrame.anchor) so the hand-off reads as
-   one shot. Docs: docs/finale-sop.md. */
+   one shot. */
 
 const ease = (x: number): number => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));

@@ -239,6 +239,7 @@ SCRIPTS['morpheus-thread'] = {
 
 /** On the tied body: the ticks, and the snap when they come close to her or she is hit. */
 STEP_WATCHERS.push((g, o, dt) => {
+  if (!o.mods.length) return;
   const m = o.mods.find(x => x.kind === 'tether' && x.left > 0);
   if (!m) return;
   const f = m.from != null ? g.fighterById(m.from) : undefined;

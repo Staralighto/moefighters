@@ -112,7 +112,7 @@ export const RELICS: RelicDef[] = [
   },
   {
     id: 'jam-antenna', name: '干扰荧光棒', archetype: 'status', archetypeName: '异常引爆',
-    rarity: 'starter', icon: '/musou/items/w-aura.png', starter: true,
+    rarity: 'starter', icon: '/musou/items/w-aura.png', hasFx: true, starter: true,
     desc: '开场全体敌人易伤 2、灼烧 4；精英或 Boss 触发眩晕时额外失去 15% 最大体力。',
   },
 
@@ -124,7 +124,7 @@ export const RELICS: RelicDef[] = [
   },
   {
     id: 'harmony-box', name: '合奏器材箱', archetype: 'band', archetypeName: '乐队合奏',
-    rarity: 'rare', icon: '/musou/objects/prop-crate.png',
+    rarity: 'rare', icon: '/musou/objects/prop-crate.png', hasFx: true,
     desc: '牌组每有 1 名不同队友，每回合首张主角攻击牌额外触发 1 次（50% 威力）；≥3 名队友时每回合 +1 费。',
   },
   {
@@ -178,7 +178,7 @@ export const RELICS: RelicDef[] = [
   },
   {
     id: 'noise-transfuser', name: '杂讯棉花糖串', archetype: 'noise', archetypeName: '杂讯混沌',
-    rarity: 'rare', icon: '/musou/items/t-magnet.png', hasFx: true,
+    rarity: 'rare', icon: '/musou/items/t-magnet.png',
     desc: '杂讯 ≥60% 时每通过一个非点歌台节点回复 5 点体力；每次主动拉高杂讯额外回复 6 点体力。',
   },
 ];

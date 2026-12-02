@@ -32,7 +32,7 @@ import type { CardDef } from './convert.ts';
 import { CardDirector } from './director.ts';
 import { type EventResult, LISTENER_EVENTS, OVERLOAD_EVENT, pickListenerEvent, type RadioEvent, rollHiddenEvent } from './events.ts';
 import { artPending, artSources, cardEl, refreshArt, romajiOf, setFaceContext } from './face.ts';
-import { upgradeCard } from './generic.ts';
+import { upgradeCard, genericCard } from './generic.ts';
 import { type MapNode, mobFaceHtml, NODE_LABELS } from './map.ts';
 import { type MenuScreen, radioCatalog, radioDifficulty, radioHome } from './menu.ts';
 import { RadioMapView } from './radioMapView.ts';
@@ -314,6 +314,58 @@ class CardPage {
       while (preview.floor < battleFloor) advanceFloor(preview);
       const node = preview.map.nodes.find(n => n.type === (battleFloor === MAX_FLOOR ? 'tower' : 'fight'));
       if (node) await this.startNodeFight(node, false);
+      return scene;
+    }
+    const vfxSheet = Number(/^vfx-sheet-(\d+)$/.exec(scene)?.[1]);
+    if (import.meta.env.DEV && (vfxSheet >= 1 && vfxSheet <= 4 || scene === 'vfx-live' || scene.startsWith('vfx-peak-'))) {
+      const preview = this.run = newRun(this.pickedHeroId);
+      advanceFloor(preview);
+      advanceFloor(preview);
+      const node = preview.map.nodes.find(n => n.type === 'elite') ?? preview.map.nodes.find(n => n.type === 'fight')!;
+      await this.startNodeFight(node, false);
+      const { renderVfxSheet, VFX_PRELOAD_SRCS } = await import('./vfxPreview.ts');
+      await this.ctx.preload(VFX_PRELOAD_SRCS);
+      if (this.battle && this.director && this.game && this.renderer) {
+        if (vfxSheet >= 1 && vfxSheet <= 4) {
+          cancelAnimationFrame(this.raf);
+          this.raf = 0;
+          renderVfxSheet(this.root, vfxSheet, this.$<HTMLCanvasElement>('.cm-stage canvas'), this.game, this.renderer, this.director);
+        } else if (scene === 'vfx-live') {
+          this.battle.energy = 6;
+          this.battle.hand = [
+            genericCard('solo', false),
+            genericCard('blast', false),
+            genericCard('confetti', false),
+            genericCard('spot', false),
+            genericCard('chorus', false),
+            genericCard('cue', false),
+          ];
+          await this.ctx.preload(artSources(this.battle.hand));
+          refreshArt();
+          this.paintAll();
+        } else {
+          const fxId = scene.slice('vfx-peak-'.length) as import('./battle.ts').CardFxId;
+          this.battle.energy = 3;
+          this.battle.hand = [
+            genericCard('solo', false),
+            genericCard('blast', false),
+            genericCard('confetti', false),
+            genericCard('spot', false),
+            genericCard('chorus', false),
+          ];
+          await this.ctx.preload(artSources(this.battle.hand));
+          refreshArt();
+          this.paintAll();
+          cancelAnimationFrame(this.raf);
+          this.raf = 0;
+          const ax = this.director.fighters.get(0)?.x ?? 230;
+          const foeXs = this.battle.foes().map(f => this.director!.fighters.get(f.id)?.x).filter((x): x is number => x !== undefined);
+          this.director.vfx.clear();
+          this.director.vfx.spawn(fxId, ax, foeXs.length ? foeXs : [620], { primaryX: foeXs[0] ?? 620, power: 3, hits: 6 });
+          this.director.vfx.step(0.42);
+          this.renderer.draw(this.game);
+        }
+      }
       return scene;
     }
     if (scene === 'pick') { this.showPick(); return 'pick'; }
@@ -1107,6 +1159,8 @@ class CardPage {
         idle: () => this.onIdle(),
         charOf: id => PLAYABLE_BY_ID.get(id),
         relicPulse: id => this.pulseRelic(id),
+        sound: (kind, n) => this.ctx.sfx.musou(kind, n),
+        storySound: kind => this.ctx.sfx.story(kind),
       })),
       onBanner: (t, s) => this.banner(t, s),
     });
@@ -1160,6 +1214,8 @@ class CardPage {
   }
 
   private endFight(): void {
+    // Freeze the last battle frame statically so 60fps sim/canvas + backdrop-filter blur don't churn behind post-battle overlays.
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
     setRadioMusic('menu');
     const run = this.run!, b = this.battle!;
     run.turns += b.turn; run.dealt += b.dealt; run.played += b.played;

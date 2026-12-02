@@ -291,7 +291,9 @@ export function genericArtSources(ds: CardDef[]): string[] {
     out.add(`/cards/poses/P${String(p).padStart(2, '0')}.png`);
     if (d.scene === 'crowd' || d.scene === 'chorus' || d.scene === 'session') out.add('/musou/mobs/fan.png');
     if (d.scene === 'crate') out.add('/musou/objects/prop-crate.png');
-    if (d.scene === 'speaker') out.add('/musou/objects/prop-speaker.png');
+    if (d.scene === 'speaker') { out.add('/musou/objects/prop-speaker.png'); out.add('/musou/slam-shockwave.webp'); }
+    if (d.scene === 'hit') out.add('/musou/slam-shockwave.webp');
+    if (d.scene === 'wave') out.add('/musou/objects/supply-mega.png');
     if (d.scene === 'rig') out.add('/musou/objects/prop-rig.png');
     if (d.scene === 'drink') out.add('/musou/objects/supply-drink.png');
   }

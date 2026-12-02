@@ -265,6 +265,10 @@ export function regenPerSec(f: Fighter): number {
 }
 
 export function tickMods(g: FightGame, f: Fighter, dt: number): void {
+  if (!f.mods.length) {
+    if (f.braced || f.poise || f.muscle || f.shout || f.feast || f.box || f.sprint || f.slow || f.noGain || f.purge || f.rose || f.debt || f.debtDmg) project(f);
+    return;
+  }
   for (const m of f.mods) {
     if (m.left <= 0) continue;
     const before = m.left;
@@ -278,29 +282,46 @@ export function tickMods(g: FightGame, f: Fighter, dt: number): void {
   project(f);
 }
 
-function left(f: Fighter, kind: ModKind, tag?: string): number {
-  let n = 0;
-  for (const m of f.mods) {
-    if (m.kind !== kind || m.left <= 0) continue;
-    if (tag != null && (m.tag ?? '') !== tag) continue;
-    if (m.left > n) n = m.left;
-  }
-  return n;
-}
-
 /** The old timer fields stay readable for the HUD and the checks. The mods are the clock. */
 function project(f: Fighter): void {
-  f.braced = left(f, 'brace');
-  f.poise = left(f, 'poise');
-  f.muscle = left(f, 'dmgDealt', 'muscle');
-  f.shout = left(f, 'dmgDealt', 'shout');
-  f.feast = left(f, 'lockNormals', 'feast');
-  f.box = left(f, 'dmgTaken', 'box');
-  f.sprint = left(f, 'speed');
-  f.slow = left(f, 'slow');
-  f.noGain = left(f, 'noGain');
-  f.purge = left(f, 'lockGuard');
-  f.rose = left(f, 'thorns', 'rose');
-  f.debt = left(f, 'debt');
-  f.debtDmg = f.mods.find(m => m.kind === 'debt' && m.left > 0)?.acc ?? 0;
+  let braced = 0, poise = 0, muscle = 0, shout = 0, feast = 0, box = 0;
+  let sprint = 0, slow = 0, noGain = 0, purge = 0, rose = 0, debt = 0, debtDmg = 0;
+  let debtHit = false;
+  for (let i = 0; i < f.mods.length; i++) {
+    const m = f.mods[i];
+    const t = m.left;
+    if (t <= 0) continue;
+    switch (m.kind) {
+      case 'brace': if (t > braced) braced = t; break;
+      case 'poise': if (t > poise) poise = t; break;
+      case 'dmgDealt':
+        if (m.tag === 'muscle') { if (t > muscle) muscle = t; }
+        else if (m.tag === 'shout') { if (t > shout) shout = t; }
+        break;
+      case 'lockNormals': if (m.tag === 'feast' && t > feast) feast = t; break;
+      case 'dmgTaken': if (m.tag === 'box' && t > box) box = t; break;
+      case 'speed': if (t > sprint) sprint = t; break;
+      case 'slow': if (t > slow) slow = t; break;
+      case 'noGain': if (t > noGain) noGain = t; break;
+      case 'lockGuard': if (t > purge) purge = t; break;
+      case 'thorns': if (m.tag === 'rose' && t > rose) rose = t; break;
+      case 'debt':
+        if (t > debt) debt = t;
+        if (!debtHit) { debtHit = true; debtDmg = m.acc ?? 0; }
+        break;
+    }
+  }
+  f.braced = braced;
+  f.poise = poise;
+  f.muscle = muscle;
+  f.shout = shout;
+  f.feast = feast;
+  f.box = box;
+  f.sprint = sprint;
+  f.slow = slow;
+  f.noGain = noGain;
+  f.purge = purge;
+  f.rose = rose;
+  f.debt = debt;
+  f.debtDmg = debtDmg;
 }

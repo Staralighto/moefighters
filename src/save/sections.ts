@@ -12,11 +12,13 @@ import './wallet.ts';
 type Book = Record<string, { d: number; rank?: string }>;
 const STAMP_KEY = 'mf.stamps.v2';
 
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parseBook(raw: unknown): Book {
   const out: Book = {};
   if (!isRecord(raw)) return out;
   for (const [id, v] of Object.entries(raw)) {
-    if (!/^[\w-]{1,40}$/.test(id) || !isRecord(v)) continue;
+    if (BAD_KEYS.has(id) || !/^[\w-]{1,40}$/.test(id) || !isRecord(v)) continue;
     const d = v.d;
     if (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 2) continue;
     out[id] = { d, rank: typeof v.rank === 'string' && /^[SABC]$/.test(v.rank) ? v.rank : undefined };

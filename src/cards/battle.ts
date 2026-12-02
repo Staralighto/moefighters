@@ -17,11 +17,23 @@ export type MobKind = keyof typeof MOBS;
 export type Dist = 'near' | 'far';
 
 export type CardFxId =
+  // 藏品专属特效（既有 16 + 新增 3）
   | 'speaker-wall' | 'tele-cannon' | 'gold-mic' | 'note-storm' | 'drop-rig'
   | 'wall-matrix' | 'shield-speaker' | 'burn-furnace' | 'echo-spread' | 'overdrive-judge'
   | 'all-stage-pass' | 'broken-tower' | 'static-radio'
   | 'blood-encore' | 'overflow-cap' | 'subwoofer-heart'
-  | 'cue-swap' | 'chorus-wave' | 'nerves';
+  | 'relic-harmony' | 'relic-jam' | 'relic-boost'
+  // 通用牌专属特效（覆盖全部 25 张通用牌）
+  | 'card-guard' | 'card-step' | 'card-back'
+  | 'card-cheer' | 'card-tune' | 'card-tempo' | 'card-shout'
+  | 'card-roll' | 'card-swing' | 'card-blast' | 'card-pick'
+  | 'card-snack' | 'card-drill' | 'card-mc' | 'card-confetti'
+  | 'card-encore' | 'card-solo' | 'card-session' | 'card-outfit'
+  | 'card-spot' | 'card-spot-strike' | 'chorus-wave' | 'cue-swap' | 'card-bow'
+  | 'nerves' | 'card-offkey'
+  // Boss 机制 / 架势反击 / 异常状态演出
+  | 'boss-jam' | 'boss-charge' | 'boss-relay' | 'boss-duet'
+  | 'stance-counter' | 'status-burn' | 'status-stun' | 'status-miss';
 
 export interface St { vuln: number; weak: number; burn: number; stun: number; confuse: number; silence: number; unbal: number }
 const noSt = (): St => ({ vuln: 0, weak: 0, burn: 0, stun: 0, confuse: 0, silence: 0, unbal: 0 });
@@ -72,8 +84,10 @@ export interface Act {
   after: Snap[];
   /** 演出前要先挪到的距离（突进贴近、近战贴近、远程后撤）。 */
   moves: { id: number; dist: Dist }[];
-  /** 质变藏品 / 稀有通用牌专属战斗特效 id。 */
+  /** 质变藏品 / 通用牌 / Boss 机制专属战斗特效 id。 */
   fxId?: CardFxId;
+  /** 特效强度 / 变体档位（如 X 费张数、升级态、连携触发、能力首次施放 vs 回合触发）。 */
+  fxPower?: number;
   relicId?: RelicId;
 }
 
@@ -100,6 +114,7 @@ interface ResolveOpts {
   doubleBuff?: boolean;
   skipRelicHooks?: boolean;
   fxId?: CardFxId;
+  fxPower?: number;
   relicId?: RelicId;
   overrideKind?: Act['kind'];
 }
@@ -236,6 +251,25 @@ export class CardBattle {
   private hasPower(genericId: string): boolean { return this.player.powers.some(pw => pw.card.genericId === genericId); }
   private powerPlus(genericId: string): boolean { return this.player.powers.some(pw => pw.card.genericId === genericId && pw.card.plus); }
 
+  /** 给导演 / CardVfx 同步常驻场效状态（打歌服、合奏、舞台追光、排练、主唱麦双倍就绪）。 */
+  ambientState(): {
+    stances: number;
+    hasOutfit: boolean;
+    hasSession: boolean;
+    hasSpot: boolean;
+    hasDrill: boolean;
+    goldMicReady: boolean;
+  } {
+    return {
+      stances: this.player.stances.length,
+      hasOutfit: this.hasPower('outfit'),
+      hasSession: this.hasPower('session'),
+      hasSpot: this.hasPower('spot'),
+      hasDrill: this.hasPower('drill'),
+      goldMicReady: this.goldMicDoubleHits,
+    };
+  }
+
   /** 动态计算当前牌的实际费用（给 UI 与扣费共用）。 */
   cardCost(card: CardDef): number {
     if (card.qi > 0) return 0;
@@ -308,6 +342,11 @@ export class CardBattle {
       this.relayUsedThisTurn = true;
       const idx = this.hand.findIndex(c => this.isHeroCard(c) && !c.plus);
       if (idx >= 0) this.hand[idx] = upgradeCard(this.hand[idx]);
+      acts.push({
+        kind: 'relic', actor: p.id, slot: -1, targets: [p.id], primary: p.id,
+        segs: [], texts: [{ to: p.id, text: idx >= 0 ? '接力升级' : '接力 0 费', color: '#ff85b3' }],
+        after: this.snapshot(), moves: [], fxId: 'relic-boost', fxPower: 3, relicId: 'relay-pick',
+      });
     }
 
     const hadAtk = this.attackPlayedThisTurn;
@@ -332,6 +371,11 @@ export class CardBattle {
         this.sessionExtraHits += 1;
         if (this.powerPlus('session')) this.gainQi(p, 15, acts);
         this.drawCards(1, acts);
+        acts.push({
+          kind: 'card', actor: p.id, slot: -1, targets: [p.id], primary: p.id,
+          segs: [], texts: [{ to: p.id, text: '合奏 +1费·段数+1', color: BUFF_COLOR }],
+          after: this.snapshot(), moves: [], fxId: 'card-session', fxPower: 2,
+        });
       }
     }
 
@@ -378,6 +422,11 @@ export class CardBattle {
           const base = this.lastHeroCard;
           if (base) {
             const mul = card.plus ? 1.8 : 1.5;
+            acts.push({
+              kind: 'card', actor: p.id, card, slot: -1, targets: [p.id], primary: p.id,
+              segs: [], texts: [{ to: p.id, text: isPlus ? '安可！×1.8' : '安可！×1.5', color: BUFF_COLOR }],
+              after: this.snapshot(), moves: [], fxId: 'card-encore', fxPower: isPlus ? 2 : 1,
+            });
             this.executePlayedCard(base, this.foes()[0]?.id ?? targetId, acts, {
               spentX: 0, hadAtk: this.attackPlayedThisTurn, allowExtraHero: false, dmgMulOverride: mul,
             });
@@ -389,7 +438,13 @@ export class CardBattle {
           if (t && t.alive) this.setFoeDist(t, 'near', acts, 0);
           this.nextMeleeBonus += isPlus ? 5 : 3;
           if (isPlus) this.drawCards(1, acts);
-          if (!acts.length) acts.push(this.noopAct(p, card, '状态调整'));
+          acts.push({
+            kind: 'card', actor: p.id, card, slot: -1,
+            targets: t && t.alive ? [t.id] : [p.id], primary: t && t.alive ? t.id : p.id,
+            segs: [], texts: [{ to: p.id, text: `近战 +${isPlus ? 5 : 3}`, color: BUFF_COLOR }],
+            after: this.snapshot(), moves: t && t.alive ? [{ id: t.id, dist: 'near' }] : [],
+            fxId: 'card-step', fxPower: isPlus ? 2 : 1,
+          });
           return;
         }
         case 'back': {
@@ -397,43 +452,51 @@ export class CardBattle {
           if (t && t.alive) this.setFoeDist(t, 'far', acts, 0);
           const b = this.gainBlock(p, card.amt.格挡 ?? 3, acts);
           this.nextRangedBonus += isPlus ? 5 : 3;
-          acts.push(this.selfTextAct(p, card, b > 0 ? `格挡 +${b}` : '后撤', BLOCK_COLOR));
+          acts.push({
+            kind: 'card', actor: p.id, card, slot: -1,
+            targets: t && t.alive ? [t.id] : [p.id], primary: t && t.alive ? t.id : p.id,
+            segs: [], texts: [{ to: p.id, text: b > 0 ? `格挡 +${b}` : '后撤', color: BLOCK_COLOR }],
+            after: this.snapshot(), moves: t && t.alive ? [{ id: t.id, dist: 'far' }] : [],
+            fxId: 'card-back', fxPower: isPlus ? 2 : 1,
+          });
           return;
         }
         case 'cheer': {
           const amt = (card.amt.格挡 ?? 8) + (ctx.hadAtk ? (isPlus ? 6 : 4) : 0);
           const b = this.gainBlock(p, amt, acts);
-          acts.push(this.selfTextAct(p, card, `格挡 +${b}`, BLOCK_COLOR));
+          acts.push(this.selfTextAct(p, card, `格挡 +${b}`, BLOCK_COLOR, 'card-cheer', ctx.hadAtk ? 2 : 1));
           return;
         }
         case 'tune': {
           this.drawCards(1, acts);
           this.nextHeroBonus += isPlus ? 7 : 4;
           if (isPlus) this.gainQi(p, 10, acts);
-          acts.push(this.selfTextAct(p, card, `下张角色牌 +${isPlus ? 7 : 4}`, BUFF_COLOR));
+          acts.push(this.selfTextAct(p, card, `下张角色牌 +${isPlus ? 7 : 4}`, BUFF_COLOR, 'card-tune', isPlus ? 2 : 1));
           return;
         }
         case 'tempo': {
           this.drawCards(isPlus ? 3 : 2, acts);
-          acts.push(this.selfTextAct(p, card, `抽 ${isPlus ? 3 : 2}`, BUFF_COLOR));
+          acts.push(this.selfTextAct(p, card, `抽 ${isPlus ? 3 : 2}`, BUFF_COLOR, 'card-tempo', isPlus ? 2 : 1));
           return;
         }
         case 'mc': {
           this.nextTurnExtraDraw += isPlus ? 3 : 2;
           this.nextTurnExtraEnergy += 1;
-          acts.push(this.selfTextAct(p, card, '下回合备战', BUFF_COLOR));
+          acts.push(this.selfTextAct(p, card, '下回合备战', BUFF_COLOR, 'card-mc', isPlus ? 2 : 1));
           return;
         }
         case 'drill': {
           if (isPlus) p.buff += 2;
           p.powers.push({ card, left: 99 });
-          acts.push(this.selfTextAct(p, card, isPlus ? '强化 +2 · 持续' : '排练开始', BUFF_COLOR));
+          acts.push(this.selfTextAct(p, card, isPlus ? '强化 +2 · 持续' : '排练开始', BUFF_COLOR, 'card-drill', 1));
           return;
         }
         case 'solo': {
           const hits = Math.max(1, ctx.spentX * 2);
           const soloCard: CardDef = { ...card, hits };
-          const a = this.resolve(p, soloCard, targetId, 'card', false, { doubleBuff: true });
+          const a = this.resolve(p, soloCard, targetId, 'card', false, {
+            doubleBuff: true, fxId: 'card-solo', fxPower: Math.max(1, ctx.spentX),
+          });
           acts.push(a);
           const qiPerHit = isPlus ? 8 : 6;
           this.gainQi(p, hits * qiPerHit, acts);
@@ -443,7 +506,7 @@ export class CardBattle {
         case 'chorus': {
           this.chorusEchoMul = isPlus ? 0.8 : 0.6;
           this.gainQi(p, p.qiMax, acts);
-          acts.push(this.selfTextAct(p, card, '满气！', BUFF_COLOR, 'chorus-wave'));
+          acts.push(this.selfTextAct(p, card, '满气！', BUFF_COLOR, 'chorus-wave', 1));
           return;
         }
         case 'cue': {
@@ -476,7 +539,8 @@ export class CardBattle {
           this.distDoubleThisTurn = true;
           acts.push({
             kind: 'card', actor: p.id, card, slot: -1, targets: hitTargets, primary: hitTargets[0] ?? 0,
-            segs, texts: [{ to: p.id, text: '距离反转', color: BUFF_COLOR }], after: this.snapshot(), moves: [], fxId: 'cue-swap',
+            segs, texts: [{ to: p.id, text: '距离反转', color: BUFF_COLOR }], after: this.snapshot(), moves: [],
+            fxId: 'cue-swap', fxPower: isPlus ? 2 : 1,
           });
           return;
         }
@@ -494,12 +558,12 @@ export class CardBattle {
           });
           if (bestIdx >= 0) this.hand[bestIdx].tempCost0 = true;
           const txt = healed > 0 ? `回复 +${healed}` : overflow > 0 ? `溢流 +${overflow}` : '谢幕减费';
-          acts.push(this.selfTextAct(p, card, txt, HEAL_COLOR));
+          acts.push(this.selfTextAct(p, card, txt, HEAL_COLOR, 'card-bow', isPlus ? 2 : 1));
           acts.push(...followActs);
           return;
         }
         case 'offkey': {
-          acts.push(this.selfTextAct(p, card, '走音消耗', DEBUFF_COLOR));
+          acts.push(this.selfTextAct(p, card, '走音消耗', DEBUFF_COLOR, 'card-offkey', 1));
           return;
         }
       }
@@ -511,11 +575,38 @@ export class CardBattle {
     // 拨片飞射：记录目标是否原本在远距离
     const pickFarBonus = card.genericId === 'pick' && this.unit(targetId)?.dist === 'far';
 
+    // 标准通用牌专属特效映射
+    if (card.genericId) {
+      const genFx: Partial<Record<string, CardFxId>> = {
+        guard: 'card-guard',
+        shout: 'card-shout',
+        roll: 'card-roll',
+        swing: 'card-swing',
+        blast: 'card-blast',
+        pick: 'card-pick',
+        snack: 'card-snack',
+        confetti: 'card-confetti',
+        session: 'card-session',
+        outfit: 'card-outfit',
+        spot: 'card-spot',
+      };
+      const mapped = genFx[card.genericId];
+      if (mapped) {
+        rOpts.fxId = mapped;
+        rOpts.fxPower = card.genericId === 'pick'
+          ? (pickFarBonus ? 2 : 1)
+          : (card.genericId === 'session' || card.genericId === 'outfit' || card.genericId === 'spot')
+            ? 1
+            : (isPlus ? 2 : 1);
+      }
+    }
+
     // 主唱麦克风：L 必杀后下一张角色攻击牌 0 费且段数 ×2
     if (this.isHeroAtk(card) && this.goldMicDoubleHits) {
       this.goldMicDoubleHits = false;
       this.goldMicFreeAtk = false;
       rOpts.extraHits = (rOpts.extraHits ?? 0) + card.hits;
+      if (!rOpts.fxId) { rOpts.fxId = 'relic-boost'; rOpts.fxPower = 2; rOpts.relicId = 'gold-mic'; }
     }
 
     // 舞台追光：每回合首张角色攻击牌破防且伤害 ×1.5 / ×1.75
@@ -523,6 +614,7 @@ export class CardBattle {
       this.spotUsedThisTurn = true;
       rOpts.forcePierce = true;
       rOpts.dmgMul = (rOpts.dmgMul ?? 1) * (this.powerPlus('spot') ? 1.75 : 1.5);
+      if (!rOpts.fxId) { rOpts.fxId = 'card-spot-strike'; rOpts.fxPower = this.powerPlus('spot') ? 2 : 1; }
     }
 
     // 合奏：下张主角牌段数 +1
@@ -582,7 +674,7 @@ export class CardBattle {
     if (card.slot === 5 && this.chorusEchoMul > 0 && this.foes().length) {
       const mul = this.chorusEchoMul;
       this.chorusEchoMul = 0;
-      const echoAct = this.resolve(p, card, this.foes()[0].id, 'card', false, { dmgMul: mul, skipRelicHooks: true, fxId: 'chorus-wave' }, acts);
+      const echoAct = this.resolve(p, card, this.foes()[0].id, 'card', false, { dmgMul: mul, skipRelicHooks: true, fxId: 'chorus-wave', fxPower: 2 }, acts);
       echoAct.card = card;
       acts.push(echoAct);
     }
@@ -601,18 +693,14 @@ export class CardBattle {
     if (ctx.allowExtraHero && this.relics.has('harmony-box') && this.bandCount > 0 && !this.harmonyUsedThisTurn && this.isHeroAtk(card) && this.foes().length) {
       this.harmonyUsedThisTurn = true;
       const t2 = this.unit(targetId)?.alive ? targetId : this.foes()[0].id;
-      const hAct = this.resolve(p, now, t2, 'card', false, { dmgMul: 0.5, skipRelicHooks: true }, acts);
+      const hAct = this.resolve(p, now, t2, 'card', false, { dmgMul: 0.5, skipRelicHooks: true, fxId: 'relic-harmony', relicId: 'harmony-box' }, acts);
       hAct.card = card;
       acts.push(hAct);
     }
   }
 
-  private noopAct(actor: Unit, card: CardDef, text: string): Act {
-    return { kind: 'card', actor: actor.id, card, slot: -1, targets: [], primary: actor.id, segs: [], texts: [{ to: actor.id, text, color: '#ffffff' }], after: this.snapshot(), moves: [] };
-  }
-
-  private selfTextAct(actor: Unit, card: CardDef, text: string, color: string, fxId?: CardFxId): Act {
-    return { kind: 'card', actor: actor.id, card, slot: -1, targets: [actor.id], primary: actor.id, segs: [], texts: [{ to: actor.id, text, color }], after: this.snapshot(), moves: [], fxId };
+  private selfTextAct(actor: Unit, card: CardDef, text: string, color: string, fxId?: CardFxId, fxPower?: number): Act {
+    return { kind: 'card', actor: actor.id, card, slot: -1, targets: [actor.id], primary: actor.id, segs: [], texts: [{ to: actor.id, text, color }], after: this.snapshot(), moves: [], fxId, fxPower };
   }
 
   /** 统一我方回血结算：溢出部分在携带「溢流唱片」时转为永久最大体力与格挡，并可触发「重低音踏板」。 */
@@ -702,18 +790,27 @@ export class CardBattle {
     }
   }
 
-  private gainQi(actor: Unit, amount: number, _acts: Act[]): void {
+  private gainQi(actor: Unit, amount: number, acts: Act[]): void {
     if (amount <= 0 || actor.qiMax <= 0) return;
     const total = actor.qi + amount;
+    let gainedBuff = 0;
     if (total > actor.qiMax && actor.side === 0 && this.relics.has('spare-battery')) {
       this.qiOverflow += total - actor.qiMax;
       while (this.qiOverflow >= 25) {
         this.qiOverflow -= 25;
         actor.buff += 1;
+        gainedBuff++;
       }
     }
     actor.qi = Math.min(actor.qiMax, total);
     if (actor.side === 0) this.offerUlt();
+    if (gainedBuff > 0) {
+      acts.push({
+        kind: 'relic', actor: actor.id, slot: -1, targets: [actor.id], primary: actor.id,
+        segs: [], texts: [{ to: actor.id, text: `过充强化 +${gainedBuff}`, color: BUFF_COLOR }],
+        after: this.snapshot(), moves: [], fxId: 'relic-boost', fxPower: 2, relicId: 'spare-battery',
+      });
+    }
   }
 
   private gainBlock(actor: Unit, rawAmount: number, acts: Act[]): number {
@@ -747,6 +844,11 @@ export class CardBattle {
       this.wirelessUsedThisTurn = true;
       this.energy += 1;
       this.drawCards(1, acts);
+      acts.push({
+        kind: 'relic', actor: this.player.id, slot: -1, targets: [this.player.id], primary: this.player.id,
+        segs: [], texts: [{ to: this.player.id, text: '监听 +1费', color: BLOCK_COLOR }],
+        after: this.snapshot(), moves: [], fxId: 'relic-boost', fxPower: 1, relicId: 'wireless-iem',
+      });
     }
     if (this.relics.has('speaker-wall') && bounceDepth < MAX_BOUNCE_CHAIN) {
       const foes = this.foes();
@@ -849,7 +951,7 @@ export class CardBattle {
     const act: Act = {
       kind: opts.overrideKind ?? kind, actor: actor.id, card, slot: card.slot,
       targets: [], primary: targetId, segs: [], texts: [], after: [], moves: [],
-      fxId: opts.fxId, relicId: opts.relicId,
+      fxId: opts.fxId, fxPower: opts.fxPower, relicId: opts.relicId,
     };
     const enemySide = actor.side === 0 ? this.foes() : [this.player].filter(u => u.alive);
     const primary = this.unit(targetId);
@@ -880,9 +982,15 @@ export class CardBattle {
       miss = this.rng() < CONFUSE_MISS;
       if (miss) {
         act.texts.push({ to: actor.id, text: '打空', color: DEBUFF_COLOR });
+        if (!act.fxId) act.fxId = 'status-miss';
         if (actor.side === 1 && this.relics.has('echo-spread')) {
           this.energy += 1;
           this.drawCards(1, acts);
+          acts.push({
+            kind: 'relic', actor: this.player.id, slot: -1, targets: [this.player.id], primary: this.player.id,
+            segs: [], texts: [{ to: this.player.id, text: '失真回能 +1费', color: DEBUFF_COLOR }],
+            after: this.snapshot(), moves: [], fxId: 'relic-boost', fxPower: 1, relicId: 'echo-spread',
+          });
         }
       }
     }
@@ -1125,9 +1233,14 @@ export class CardBattle {
       const lost = Math.min(t.hp, cut);
       t.hp -= lost;
       this.dealt += lost;
-      act.segs.push({ to: t.id, hp: lost, block: 0 });
-      say(t, `干扰 -${lost}`, '#ff85b3');
-      if (t.hp <= 0) { t.alive = false; t.intent = null; return; }
+      if (t.hp <= 0) { t.alive = false; t.intent = null; }
+      parentActs.push({
+        kind: 'relic', actor: actor.id, slot: -1, targets: [t.id], primary: t.id,
+        segs: [{ to: t.id, hp: lost, block: 0 }],
+        texts: [{ to: t.id, text: `干扰 -${lost}`, color: '#ff85b3' }],
+        after: this.snapshot(), moves: [], fxId: 'relic-jam', relicId: 'jam-antenna',
+      });
+      if (!t.alive) return;
     }
 
     // 失真变调夹：单体负面状态传染一半层数至其余敌人
@@ -1225,9 +1338,9 @@ export class CardBattle {
           this.nextTurnExtraDraw += 1;
         }
         acts.push({
-          kind: 'stun', actor: e.id, slot: -1, targets: [], primary: e.id,
+          kind: 'stun', actor: e.id, slot: -1, targets: [e.id], primary: e.id,
           segs: [], texts: [{ to: e.id, text: '眩晕中', color: DEBUFF_COLOR }],
-          after: this.snapshot(), moves: [],
+          after: this.snapshot(), moves: [], fxId: 'status-stun',
         });
         continue;
       }
@@ -1241,13 +1354,20 @@ export class CardBattle {
           if (used >= MAX_COUNTER_PER_TURN) continue;
           counterCounts.set(s, used + 1);
           (s as CardDef & { fired?: boolean }).fired = true;
-          acts.push(this.resolve(p, counterPart(s), e.id, 'counter', true, wallKeep ? { fxId: 'wall-matrix', relicId: 'wall-matrix' } : {}, acts));
+          acts.push(this.resolve(p, counterPart(s), e.id, 'counter', true, wallKeep ? { fxId: 'wall-matrix', relicId: 'wall-matrix' } : { fxId: 'stance-counter' }, acts));
           if (!e.alive) break;
         }
         if (!e.alive) { this.checkEnd(); continue; }
       }
 
-      const a = this.resolve(e, card, 0, 'intent', false, {}, acts);
+      const intentOpts: ResolveOpts = card.genericId === 'foe-jam'
+        ? { fxId: 'boss-jam', fxPower: 1 }
+        : card.genericId === 'foe-jam-heavy'
+          ? { fxId: 'boss-jam', fxPower: 2 }
+          : card.genericId === 'boss-charge'
+            ? { fxId: 'boss-charge', fxPower: 2 }
+            : {};
+      const a = this.resolve(e, card, 0, 'intent', false, intentOpts, acts);
       if (card.slot === 5) e.qi = 0;
       e.lastIntent = card.base;
       acts.push(a);
@@ -1264,7 +1384,7 @@ export class CardBattle {
         acts.push({
           kind: 'retreat', actor: e.id, slot: -1, targets: [e.id], primary: e.id,
           segs: [], texts: [{ to: e.id, text: '声场切换', color: BLOCK_COLOR }],
-          after: this.snapshot(), moves: [{ id: e.id, dist: e.dist }],
+          after: this.snapshot(), moves: [{ id: e.id, dist: e.dist }], fxId: 'boss-relay',
         });
       }
       if (e.st.silence > 0) e.st.silence = 0;
@@ -1279,7 +1399,7 @@ export class CardBattle {
         acts.push({
           kind: 'relic', actor: livingBosses[0].id, slot: -1, targets: livingBosses.map(b => b.id), primary: livingBosses[0].id,
           segs: [], texts: livingBosses.map(b => ({ to: b.id, text: '合演共鸣', color: BUFF_COLOR })),
-          after: this.snapshot(), moves: [],
+          after: this.snapshot(), moves: [], fxId: 'boss-duet',
         });
       }
     }
@@ -1307,7 +1427,7 @@ export class CardBattle {
     u.hp -= lost;
     u.st.burn = Math.max(0, u.st.burn - 1);
     if (u.hp <= 0) { u.alive = false; u.intent = null; }
-    return { kind: 'burn', actor: u.id, slot: -1, targets: [u.id], primary: u.id, segs: [{ to: u.id, hp: lost, block: 0 }], texts: [{ to: u.id, text: '灼烧', color: BURN_COLOR }], after: this.snapshot(), moves: [] };
+    return { kind: 'burn', actor: u.id, slot: -1, targets: [u.id], primary: u.id, segs: [{ to: u.id, hp: lost, block: 0 }], texts: [{ to: u.id, text: '灼烧', color: BURN_COLOR }], after: this.snapshot(), moves: [], fxId: 'status-burn' };
   }
 
   private startTurn(acts: Act[]): void {
@@ -1359,18 +1479,32 @@ export class CardBattle {
           acts.push({
             kind: 'card', actor: p.id, card: pw.card, slot: -1, targets: foes.map(f => f.id), primary: pick.id,
             segs: [], texts: [{ to: pick.id, text: '舞台追光', color: BUFF_COLOR }], after: this.snapshot(), moves: [],
+            fxId: 'card-spot', fxPower: 2,
           });
         }
         continue;
       }
       const self = selfPart(pw.card);
-      if (self.words.length) acts.push(this.resolve(p, self, 0, 'card', false, {}, acts));
+      const pwOpts: ResolveOpts = pw.card.genericId === 'outfit'
+        ? { fxId: 'card-outfit', fxPower: 2 }
+        : pw.card.genericId === 'drill'
+          ? { fxId: 'card-drill', fxPower: 2 }
+          : {};
+      if (self.words.length) acts.push(this.resolve(p, self, 0, 'card', false, pwOpts, acts));
     }
     p.powers = p.powers.filter(pw => pw.left > 0);
 
     let baseEnergy = ENERGY;
     if (this.relics.has('harmony-box') && this.bandCount >= 3) baseEnergy += 1;
-    if (this.carryBlockEnergy) { baseEnergy += 1; this.carryBlockEnergy = false; }
+    if (this.carryBlockEnergy) {
+      baseEnergy += 1;
+      this.carryBlockEnergy = false;
+      acts.push({
+        kind: 'relic', actor: p.id, slot: -1, targets: [p.id], primary: p.id,
+        segs: [], texts: [{ to: p.id, text: '铁壁蔷薇 +1费', color: BLOCK_COLOR }],
+        after: this.snapshot(), moves: [], fxId: 'relic-boost', fxPower: 1, relicId: 'iron-outfit',
+      });
+    }
     baseEnergy += this.nextTurnExtraEnergy;
     this.nextTurnExtraEnergy = 0;
 

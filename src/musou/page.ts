@@ -104,8 +104,11 @@ function syncPickedChar(): void {
   q('musou-quote').textContent = c.quote;
   previewDummy = previewFighter(c, 0, 1);
   if (hooks && c.view.kind === 'sprite') {
-    void loadInto(hooks.images, portraitSrc(c.view.common), 0);
+    void loadInto(hooks.images, portraitSrc(c.view.common), 0).then(() => {
+      if (hostEl?.isConnected && !previewRaf) previewRaf = requestAnimationFrame(drawPreviewFrame);
+    });
   }
+  if (hostEl?.isConnected && !previewRaf) previewRaf = requestAnimationFrame(drawPreviewFrame);
   const next = q('musou-roster').querySelector<HTMLButtonElement>(`[data-cid="${c.id}"]`);
   if (next === activeCard) return;
   for (const [btn, active] of [[activeCard, false], [next, true]] as const) if (btn) {
@@ -173,16 +176,26 @@ function renderSongs(): void {
   }
 }
 
+let bgCvCache: HTMLCanvasElement | null = null;
+let bgCtxCache: CanvasRenderingContext2D | null = null;
+let pCvCache: HTMLCanvasElement | null = null;
+let pCtxCache: CanvasRenderingContext2D | null = null;
+let pShadeGrad: CanvasGradient | null = null;
+
 function drawPreviewFrame(now: number): void {
   if (!hostEl || !hostEl.isConnected) { previewRaf = 0; return; }
+  const reduced = reducedMotion();
   const dt = previewLast ? Math.min(0.05, (now - previewLast) / 1000) : 1 / 60;
   previewLast = now;
 
   // 1. 3-layer parallax street backdrop preview
-  const bgCv = q<HTMLCanvasElement>('musou-bg-preview');
-  const bgCtx = bgCv.getContext('2d', { alpha: false });
+  if (!bgCvCache || !bgCvCache.isConnected) {
+    bgCvCache = q<HTMLCanvasElement>('musou-bg-preview');
+    bgCtxCache = bgCvCache.getContext('2d', { alpha: false });
+  }
+  const bgCtx = bgCtxCache;
   if (bgCtx && hooks) {
-    if (!reducedMotion()) previewPan = (previewPan + dt * 26) % 1920;
+    if (!reduced) previewPan = (previewPan + dt * 26) % 1920;
     const drawLayer = (customSrc: string, key: 'bgFar' | 'bgMid' | 'bgNear', ox: number) => {
       const custom = resolveCustomArt(hooks!.images, customSrc);
       const img = custom ?? getPlaceholderPack()[key];
@@ -198,11 +211,16 @@ function drawPreviewFrame(now: number): void {
   }
 
   // 2. Live animated character portrait (DPR-fitted, same scale & ground shadow as select.ts)
-  const pCv = q<HTMLCanvasElement>('musou-portrait');
+  if (!pCvCache || !pCvCache.isConnected) {
+    pCvCache = q<HTMLCanvasElement>('musou-portrait');
+    pCtxCache = pCvCache.getContext('2d');
+    pShadeGrad = null;
+  }
+  const pCv = pCvCache;
   const k = fitCanvasCached(pCv, PORTRAIT_BOX.w, PORTRAIT_BOX.h);
-  const pCtx = pCv.getContext('2d');
+  const pCtx = pCtxCache;
   if (pCtx && k !== null && previewDummy && hooks) {
-    if (!reducedMotion()) advanceAnim(previewDummy, dt);
+    if (!reduced) advanceAnim(previewDummy, dt);
     pCtx.clearRect(0, 0, pCv.width, pCv.height);
     const view = hooks.views.get(previewDummy.data.id);
     if (view) {
@@ -214,10 +232,12 @@ function drawPreviewFrame(now: number): void {
       pCtx.save();
       pCtx.translate(0, -10);
       pCtx.scale(1, 0.16);
-      const shade = pCtx.createRadialGradient(0, 0, 0, 0, 0, 38);
-      shade.addColorStop(0, 'rgba(0,0,0,0.55)');
-      shade.addColorStop(1, 'rgba(0,0,0,0)');
-      pCtx.fillStyle = shade;
+      if (!pShadeGrad) {
+        pShadeGrad = pCtx.createRadialGradient(0, 0, 0, 0, 0, 38);
+        pShadeGrad.addColorStop(0, 'rgba(0,0,0,0.55)');
+        pShadeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      }
+      pCtx.fillStyle = pShadeGrad;
       pCtx.beginPath();
       pCtx.arc(0, 0, 38, 0, Math.PI * 2);
       pCtx.fill();
@@ -227,7 +247,7 @@ function drawPreviewFrame(now: number): void {
     }
   }
 
-  previewRaf = requestAnimationFrame(drawPreviewFrame);
+  previewRaf = reduced ? 0 : requestAnimationFrame(drawPreviewFrame);
 }
 
 export const musouPage: HubPage = {
@@ -251,7 +271,9 @@ export const musouPage: HubPage = {
   },
   enter() {
     if (!selectedCharId) selectedCharId = hooks?.defaultCharId() || currentRoster()[0].id;
-    if (hooks) for (const src of STREET_ART) void loadInto(hooks.images, src, 0);
+    if (hooks) for (const src of STREET_ART) void loadInto(hooks.images, src, 0).then(() => {
+      if (hostEl?.isConnected && !previewRaf) previewRaf = requestAnimationFrame(drawPreviewFrame);
+    });
     records = readMusouRecords();
     renderRoster();
     for (const btn of q('musou-roster').querySelectorAll<HTMLButtonElement>('button.character')) {

@@ -2,7 +2,7 @@ import { H, W } from '../game/constants.ts';
 import type { FinaleFrame, FinaleLead } from './finale.ts';
 
 /* ---------------- 千早爱音 · 不会再逃避了 · 粉色流星 ----------------
-   2026-11-16, the user's design. Docs: docs/finale-anon.md.
+   2026-11-16, the user's design.
    Dark, dreamy: a few pink motes drift upward. A pink meteor of hot light comes in from near the screen at
    the lower left and recedes into the depth to the right; faint speed lines run right-to-left behind it, so the camera seems to follow it. It
    carries on to the right, then spirals up and round her face a few turns, tighter and tighter, gathers

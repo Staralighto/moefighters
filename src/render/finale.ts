@@ -1,5 +1,5 @@
 import type { FightGame } from '../game/game.ts';
-import { FINALE_TIME } from '../game/game.ts';
+import { FINALE_TIME } from '../game/finaleMeta.ts';
 import type { CharacterData, FinaleSpec } from '../data/types.ts';
 import type { ImageCache } from '../assets/loader.ts';
 import { H, W } from '../game/constants.ts';
@@ -20,7 +20,7 @@ import { FINALE_LEADS } from './finaleLeads.ts';
      hold    the camera barely breathes in toward her face, a soft vignette, one slow light sweep,
              the move's name writes itself in with wide tracking closing up
      exit    one slash cuts the still frame in two and the halves slide off the arena
-   The clock is the match's `age`, so a guest paints the same moment as the host. Docs: docs/finale-sop.md. */
+   The clock is the match's `age`, so a guest paints the same moment as the host. */
 
 /** The slash exit at the end (s). */
 export const EXIT = .55;

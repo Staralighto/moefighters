@@ -109,11 +109,13 @@ import { readMusouRecords, recordMusouRun } from '../src/musou/records.ts';
 import { CardBattle, type MobKind } from '../src/cards/battle.ts';
 import { MOB_SHEET_FRAMES, MOBS } from '../src/cards/constants.ts';
 import { skillCard } from '../src/cards/convert.ts';
-import { genericCard, statusCard } from '../src/cards/generic.ts';
+import { CardDirector } from '../src/cards/director.ts';
+import { COMMON_GENERIC_IDS, genericCard, RARE_GENERIC_IDS, statusCard, type GenericId } from '../src/cards/generic.ts';
 import { analyzeMapCombats, generateMap, mobFaceHtml, reachableNodeIds } from '../src/cards/map.ts';
 import { rollRelicChoices } from '../src/cards/relics.ts';
 import { addNoise, advanceFloor, assistCardsOf, buildShop, CARD_ROSTER, gainExp, healRun, heroTagOf, newRun, rewardsFor } from '../src/cards/run.ts';
 import { finishRadioRun, newBattleStep, parseRadioSave, restoreBattle, restoreRun, saveRun } from '../src/cards/save.ts';
+import { FX_META } from '../src/cards/vfx.ts';
 
 /* `npm run check` runs this file through node's type stripping: no bundler, and no @types/node to type
    `import 'node:fs'` with. `process.getBuiltinModule` reaches the same builtin without an import. */
@@ -245,7 +247,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
 
 // 削防 plans: multi-hit supers ramp the guard chip so the opening segments stay blockable and a
 // later segment breaks the bar. Grabs and noBlock moves are exempt by design. Keep this table in
-// step with docs/guard-damage.md when a super's numbers change.
+// step with docs/public/moves.md when a super's numbers change.
 {
   const breaksAt: Record<string, number> = {
     nyamu: 4, sakiko: 10, anon: 5, rana: 10, soyo: 3, kokoro: 3, miyako: 5,
@@ -2627,7 +2629,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     first.includes('class="brief"') && first.includes('class="nums"') && first.includes('class="detail"')
     && !first.includes('undefined'), 'movelist carries the brief / nums / detail tiers with no missing field',
   );
-  // 技能文案 (docs/skill-desc-guide.md): the battle table opens on tier 2 and the two tiers never
+  // 技能文案: the battle table opens on tier 2 and the two tiers never
   // show at once, so a brief has to stand alone. These are the rules the copy pass has to keep.
   for (const s of [...ROSTER.flatMap(c => [...c.skills, ...(c.forms?.alt.skills ?? [])]), ...AIR_SKILLS]) {
     const where = `${s.name}(${s.key})`;
@@ -2689,18 +2691,21 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     }
   }
   const headers = readFileSync('public/_headers', 'utf8');
-  const rules: [string, string][] = [];
-  let cachePath = '';
+  const blocks: [string, [string, string][]][] = [];
+  let cur: [string, [string, string][]] | null = null;
   for (const line of headers.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#')) continue;
-    if (t.startsWith('/')) { cachePath = t; continue; }
-    const m = /^Cache-Control:\s*(.+)$/.exec(t);
-    if (!m || !cachePath) throw Error('FAIL: public/_headers has a line the cache check cannot read');
-    rules.push([cachePath, m[1]]);
-    cachePath = '';
+    if (t.startsWith('/')) { cur = [t, []]; blocks.push(cur); continue; }
+    const m = /^([A-Za-z0-9-]+):\s*(.+)$/.exec(t);
+    if (!m || !cur) throw Error('FAIL: public/_headers has a line the cache check cannot read');
+    cur[1].push([m[1], m[2]]);
   }
-  if (cachePath) throw Error('FAIL: public/_headers path without Cache-Control');
+  const rules: [string, string][] = blocks.map(([path, hs]) => {
+    const cc = hs.find(([k]) => k === 'Cache-Control')?.[1];
+    if (!cc) throw Error(`FAIL: public/_headers path ${path} without Cache-Control`);
+    return [path, cc];
+  });
   const rule = (path: string) => rules.find(r => r[0] === path)?.[1];
   assert.equal(rule('/bgm/*'), 'public, max-age=2592000', 'bgm is cached for 30 days');
   assert.equal(rule('/sfx/*'), 'public, max-age=2592000', 'sfx is cached for 30 days');
@@ -2708,7 +2713,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.equal(rule('/index.html'), 'public, max-age=0, stale-while-revalidate=604800', 'index.html uses the same document cache');
   const edge = JSON.parse(readFileSync('edgeone.json', 'utf8')) as { nodeVersion?: string; headers?: { source: string; headers: { key: string; value: string }[] }[] };
   assert.equal(edge.nodeVersion, '22.21.1', 'EdgeOne builds on preinstalled Node 22.21');
-  assert.deepEqual(edge.headers?.map(h => [h.source, h.headers.length === 1 && h.headers[0].key === 'Cache-Control' ? h.headers[0].value : '']), rules, 'edgeone.json carries the same cache rules as public/_headers');
+  assert.deepEqual(edge.headers?.map(h => [h.source, h.headers.map(x => [x.key, x.value])]), blocks, 'edgeone.json carries the same header rules as public/_headers');
   assert.equal(rule('/sw.js'), 'public, max-age=0, must-revalidate', 'the cache worker is always asked fresh, so a deploy reaches return visits');
   assert.equal(rule('/asset-manifest.json'), 'public, max-age=0, must-revalidate', 'the manifest the worker sweeps by is always fresh');
   {
@@ -2949,7 +2954,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   for (const kept of ['data-pad="atk"', 'data-pad="guard"', 'data-pad="s1"', 'data-pad="s2"', 'data-pad="s3"', 'data-pad="ult"']) {
     assert.ok(html.includes(kept), kept + ' is still on the pad');
   }
-  // Device adaptation contract (docs/device-adaptation.md): capability is ruled by ui/device.ts
+  // Device adaptation contract: capability is ruled by ui/device.ts
   // with a hardware fallback, CSS owns layout only, viewport units carry old-browser fallbacks, and
   // wide mode never strips the movement controls from a touch device. A real phone was dropped into
   // the desktop UI by the pointer media query alone; these locks keep every signal alive.
@@ -13394,7 +13399,7 @@ for (const order of [[2, 3], [3, 2]]) {
   assert.ok(hop.dmg < 1, 'over the wave, nothing lands: ' + hop.dmg.toFixed(1));
 }
 
-// 大厅 / 横屏版式的尺寸规则（docs/device-adaptation.md「横屏大厅与大厅模式」）：
+// 大厅 / 横屏版式的尺寸规则：
 // - 横屏判定只在 mobile.ts：CSS 跟 html.ph-land / ph-port / lobby-mode / ph-phone 走，不再写 LANDSCAPE_PHONE 的媒体查询；
 // - 大厅入口群是 400×311 的设计尺寸盒子，整体 scale(--lu)，盒子里不许有跟视口走的尺寸；
 // - 大屏（PC / iPad 开大厅模式）后台页用桌面版式，不整体放大；大厅入口群用 zoom 按真实分辨率重排。
@@ -13409,7 +13414,7 @@ for (const order of [[2, 3], [3, 2]]) {
   assert.deepEqual(deck, [], 'lobby deck sizes are design px, never viewport-relative');
 }
 
-// 角色短称（data/shortNames.ts，对照表见 docs/character-short-names.md）：每个角色都要有，取日文原名里的「名」，
+// 角色短称（data/shortNames.ts）：每个角色都要有，取日文原名里的「名」，
 // 所以一定是全名的结尾（高松灯 → 灯）。不许按字数截（name.slice(-2) 会得到「松灯」）。
 {
   for (const c of GAME_ROSTER) {
@@ -13421,7 +13426,7 @@ for (const order of [[2, 3], [3, 2]]) {
   assert.ok(!/\.name\.slice\(-\d\)/.test(lobbySrc), 'short names come from shortName(), never from slicing the full name');
 }
 
-// 动效与加载（docs/motion-and-loading.md）：
+// 动效与加载：
 // - 进后台页、开弹窗只做快速渐入 / 渐出：不从卡片铺开（clip-path）、没有入场级联、弹窗不放大；状态不等动画事件。
 // - 「减少动态效果」只从 ui/motion.ts 读（开发工具能统一模拟）。
 // - 加载闸的快进、超时和取消用 checkHub 验证。
@@ -13811,7 +13816,7 @@ for (const order of [[2, 3], [3, 2]]) {
 }
 
 await checkHub();
-// 全身立绘（docs/portraits.md）：清单、产物、名册三者对得上；必杀演出的定格默认关（测试和「报幕」按原时序跑）。
+// 全身立绘：清单、产物、名册三者对得上；必杀演出的定格默认关（测试和「报幕」按原时序跑）。
 {
   const ids = Object.keys(PORTRAITS);
   const files = process.getBuiltinModule('fs').readdirSync('public/portraits', { recursive: true }).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5));
@@ -14991,5 +14996,49 @@ await checkHub();
       `mobFaceHtml emits face-center anchor markers for ${kind}`,
     );
   }
+
+  // 10) 午夜电台特效行为：全部 25 张通用牌、Boss 机制均产出已登记的 fxId；多段通用攻击在导演中按时序分帧揭晓并同步血量
+  const playableGenerics: GenericId[] = ['guard', 'step', 'back', ...COMMON_GENERIC_IDS, ...RARE_GENERIC_IDS, 'offkey'];
+  for (const gid of playableGenerics) {
+    const bf = new CardBattle(sakiko, 60, 60, [skillCard(sakiko, 0), skillCard(sakiko, 1)], lCard, [{ char: kasumi, hp: 200 }, { mob: 'fan', hp: 60 }], rng(127));
+    bf.energy = 3;
+    if (gid === 'encore') {
+      bf.hand = [skillCard(sakiko, 0), genericCard(gid, false)];
+      bf.play(0, 1);
+      bf.energy = 3;
+      const acts = bf.play(0, 1);
+      assert.ok(acts.some(a => a.fxId && a.fxId in FX_META), `generic card ${gid} emits a registered VFX`);
+    } else {
+      bf.hand = [genericCard(gid, false)];
+      const acts = bf.play(0, 1);
+      assert.ok(acts.some(a => a.fxId && a.fxId in FX_META), `generic card ${gid} emits a registered VFX`);
+    }
+  }
+  const bSoloDir = new CardBattle(sakiko, 60, 60, [], lCard, [{ char: kasumi, hp: 160 }], rng(131));
+  bSoloDir.energy = 3;
+  bSoloDir.hand = [genericCard('solo', false)];
+  let dirSounds = 0;
+  let dirIdle = false;
+  let soloDir!: CardDirector;
+  const gCard = new FightGame([sakiko], {
+    mode: 'card', difficulty: 1, controllers: [null], stage: STAGES[0],
+    audio: { play() { dirSounds++; } },
+    createCard: g => (soloDir = new CardDirector(g, bSoloDir, {
+      shown() {},
+      idle() { dirIdle = true; },
+      charOf: id => ROSTER_BY_ID.get(id),
+      sound() { dirSounds++; },
+      storySound() { dirSounds++; },
+    })),
+  });
+  const soloActs2 = bSoloDir.play(0, 1);
+  assert.equal(soloActs2[0].fxId, 'card-solo', 'solo emits card-solo VFX');
+  soloDir.play(soloActs2);
+  let midHp = 160;
+  for (let i = 0; i < 40; i++) gCard.step(STEP);
+  midHp = soloDir.shown[1].hp;
+  assert.ok(midHp < 160 && midHp > bSoloDir.foes()[0].hp, 'staggered multi-hit reveals damage incrementally mid-animation');
+  for (let i = 0; i < 180 && soloDir.busy(); i++) gCard.step(STEP);
+  assert.ok(!soloDir.busy() && dirIdle && soloDir.shown[1].hp === bSoloDir.foes()[0].hp && dirSounds >= 4, 'CardDirector finishes multi-hit VFX cleanly with synced HP and audio');
 }
 console.log('selfcheck ok');

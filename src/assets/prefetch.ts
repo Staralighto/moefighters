@@ -170,11 +170,17 @@ async function scanHave(): Promise<void> {
     try {
       const cache = await caches.open(ASSET_CACHE);
       const hashOf = new Map(files.map(f => [urlOf(f[0]), f]));
+      const hits: [Request, Entry][] = [];
       for (const req of await cache.keys()) {
         const f = hashOf.get(req.url);
-        if (!f) continue;
-        const r = await cache.match(req);
-        if (r?.headers.get('x-mf-h') === f[2]) have.add(f[0]);
+        if (f) hits.push([req, f]);
+      }
+      const BATCH = 32;
+      for (let i = 0; i < hits.length; i += BATCH) {
+        await Promise.all(hits.slice(i, i + BATCH).map(async ([req, f]) => {
+          const r = await cache.match(req);
+          if (r?.headers.get('x-mf-h') === f[2]) have.add(f[0]);
+        }));
       }
     } catch { /* storage blocked: fall through to this visit's timings */ }
   }
@@ -273,6 +279,10 @@ function pick(): { f: Entry; lane: 'predict' | 'boost' | 'auto' } | null {
   if (manifestState === 'none' && import.meta.env.PROD && t - manifestAt > 60_000) void loadManifest().then(pump);
   // 不支持 WebP 的浏览器（Safari < 14）游戏请求的是 PNG，清单里的 webp 下了也用不上。
   if (manifestState !== 'ok' || !webp || paused || stalled || document.hidden || scene === 'online') return null;
+  if (have.size >= files.length) {
+    if (boost) { boost = false; notify(); }
+    return null;
+  }
   const mode = prefetchMode();
   const pol = netPolicy(mode, netInfo());
   const fight = scene === 'local';

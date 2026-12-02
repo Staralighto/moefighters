@@ -46,11 +46,16 @@ const FOREIGN_KEY = 'mf.save.foreign';
 
 interface Packed { v: number; data: unknown }
 
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function foreign(): Record<string, Packed> {
   const raw = readJson(FOREIGN_KEY);
   const out: Record<string, Packed> = {};
   if (!isRecord(raw)) return out;
-  for (const [id, p] of Object.entries(raw)) if (isRecord(p) && typeof p.v === 'number') out[id] = { v: p.v, data: p.data };
+  for (const [id, p] of Object.entries(raw)) {
+    if (BAD_KEYS.has(id) || !isRecord(p) || typeof p.v !== 'number') continue;
+    out[id] = { v: p.v, data: p.data };
+  }
   return out;
 }
 
@@ -111,7 +116,7 @@ export function planImport(text: string): ImportPlan | ImportError {
   }
   const unknown: Record<string, Packed> = {};
   for (const [id, p] of Object.entries(incoming)) {
-    if (known.has(id) || !isRecord(p) || typeof p.v !== 'number') continue;
+    if (BAD_KEYS.has(id) || known.has(id) || !isRecord(p) || typeof p.v !== 'number') continue;
     unknown[id] = { v: p.v, data: p.data };
     used++;
   }

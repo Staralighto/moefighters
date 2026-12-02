@@ -342,7 +342,6 @@ export class MusouDirector implements ArmsHost {
   private burstAt = new WeakMap<Fighter, number>();
   private chantCd = 0;
   private zoneOn = false;
-  private skillCache = new Map<string, Skill>();
 
   constructor(g: FightGame, opts: MusouOptions) {
     const touch = typeof document !== 'undefined' && document.body.classList.contains('touch');
@@ -662,20 +661,36 @@ export class MusouDirector implements ArmsHost {
 
   /* ---- 命中：武器、机关、爆炸都走原版 hit()，但不给顿帧和震屏 ---- */
 
+  private strikePool: { src: { hit: Set<number> }; mobSkill: Skill; bossSkill: Skill }[] = [];
+  private strikeDepth = 0;
+
   strike(g: FightGame, target: Fighter, dmg: number, o: { dir?: number; up?: number; knock?: number; heavy?: boolean } = {}): void {
     if (target.hp <= 0) return;
     // 打 Boss 只掉血不硬直：环绕、光环一直蹭，否则 Boss 会被定死。
     const quiet = !target.mob;
-    const key = `${o.heavy ? 1 : 0}|${o.knock ?? 120}|${quiet ? 1 : 0}`;
-    let base = this.skillCache.get(key);
-    if (!base) {
-      base = { ...jab(0, 0), name: '音浪', type: o.heavy ? 'heavy' : 'light', knock: o.knock ?? 120, ...(quiet ? { react: { kind: 'none' } } : {}) } as Skill;
-      this.skillCache.set(key, base);
+    const depth = this.strikeDepth++;
+    let slot = this.strikePool[depth];
+    if (!slot) {
+      const hitSet = new Set<number>();
+      this.silent.add(hitSet);
+      slot = {
+        src: { hit: hitSet },
+        mobSkill: { ...jab(0, 0), name: '音浪', type: 'light', knock: 120 } as Skill,
+        bossSkill: { ...jab(0, 0), name: '音浪', type: 'light', knock: 120, react: { kind: 'none' } } as Skill,
+      };
+      this.strikePool[depth] = slot;
     }
-    const src = { hit: new Set<number>() };
-    this.silent.add(src.hit);
+    const skill = quiet ? slot.bossSkill : slot.mobSkill;
+    skill.type = o.heavy ? 'heavy' : 'light';
+    skill.knock = o.knock ?? 120;
+    skill.damage = dmg;
     const hs = g.hitstop, sh = g.shake;
-    hit(g, this.lead, target, { ...base, damage: dmg }, src, target.x - (o.dir ?? 1) * 20);
+    try {
+      hit(g, this.lead, target, skill, slot.src, target.x - (o.dir ?? 1) * 20);
+    } finally {
+      slot.src.hit.clear();
+      this.strikeDepth--;
+    }
     g.hitstop = hs;
     g.shake = sh;
     if (o.up && target.mob && target.hp > 0 && !(target.mob.kind === 'guard' && target.mob.shield > 0)) { target.vy = Math.min(target.vy, -o.up); target.knocked = Math.max(target.knocked, .4); }
@@ -1513,14 +1528,24 @@ export class MusouDirector implements ArmsHost {
     this.shots.length = w;
   }
 
+  private reapBuf: Fighter[] = [];
   /** 死掉的杂兵立刻移出 fighters，换成一张抛飞的残骸；掉星屑。 */
   private reap(g: FightGame, lead: Fighter): void {
-    let i = g.fighters.length;
-    while (i-- > 0) {
-      const f = g.fighters[i];
-      if (!f.mob || f.hp > 0) continue;
-      const mob = f.mob;
-      g.fighters.splice(i, 1);
+    const dead = this.reapBuf;
+    dead.length = 0;
+    const all = g.fighters;
+    let w = 0;
+    for (let i = 0; i < all.length; i++) {
+      const f = all[i];
+      if (f.mob && f.hp <= 0) dead.push(f);
+      else all[w++] = f;
+    }
+    if (!dead.length) return;
+    all.length = w;
+    g.invalidateFighterIndex();
+    for (let i = dead.length - 1; i >= 0; i--) {
+      const f = dead[i];
+      const mob = f.mob!;
       if (mob.lastKnock < 0) continue; // 黄牛溜了
       const dir = mob.lastDir || (f.x >= lead.x ? 1 : -1);
       const power = Math.max(260, mob.lastKnock);
@@ -1563,6 +1588,7 @@ export class MusouDirector implements ArmsHost {
         } else this.debris[this.debris.length - 1].bomb = 60 + this.half * 20;
       }
     }
+    dead.length = 0;
   }
 
   private stepDebris(g: FightGame, dt: number): void {
@@ -1837,8 +1863,12 @@ export class MusouDirector implements ArmsHost {
   private stepRing(g: FightGame, lead: Fighter, dt: number): void {
     const r = this.ring;
     if (!r) return;
-    r.left = r.left.filter(f => f.hp > 0 && g.fighters.includes(f));
-    r.right = r.right.filter(f => f.hp > 0 && g.fighters.includes(f));
+    let wl = 0;
+    for (let i = 0; i < r.left.length; i++) if (r.left[i].hp > 0) r.left[wl++] = r.left[i];
+    r.left.length = wl;
+    let wr = 0;
+    for (let i = 0; i < r.right.length; i++) if (r.right[i].hp > 0) r.right[wr++] = r.right[i];
+    r.right.length = wr;
     const end = (broke: boolean) => {
       for (const f of [...r.left, ...r.right]) if (f.mob) f.mob.wall = undefined;
       this.ring = null;
@@ -2091,25 +2121,62 @@ export class MusouDirector implements ArmsHost {
 
   private bowlHit = new WeakMap<object, number>();
   private bowlMobs: Fighter[] = [];
-  private stepBowling(g: FightGame): void {
-    const mobs = this.bowlMobs;
-    for (const f of g.fighters) if (f.mob && f.hp > 0 && !f.mob.elite && !f.mob.wall) mobs.push(f);
-    if (!mobs.length) return;
-    const bump = (src: object, x: number, y: number, vx: number, self?: Fighter) => {
-      let n = this.bowlHit.get(src) ?? 0;
-      if (n >= 3) return;
-      for (const m of mobs) {
+  private bowlBuckets: Fighter[][] = Array.from({ length: 16 }, () => []);
+  private bowlBump(g: FightGame, src: object, x: number, y: number, vx: number, self?: Fighter): void {
+    let n = this.bowlHit.get(src) ?? 0;
+    if (n >= 3) return;
+    const b0 = Math.max(0, Math.min(15, ((x - 34) / 64) | 0));
+    const b1 = Math.max(0, Math.min(15, ((x + 34) / 64) | 0));
+    const dir = (Math.sign(vx) || 1) as 1 | -1;
+    const dmg = 10 + this.half * 4 + this.level * .5;
+    for (let bi = b0; bi <= b1 && n < 3; bi++) {
+      const bucket = this.bowlBuckets[bi];
+      for (let i = 0; i < bucket.length; i++) {
+        const m = bucket[i];
         if (m === self || m.hp <= 0 || m.knocked > 0 || Math.abs(m.x - x) > 34 || Math.abs((m.y - 50) - y) > 70) continue;
-        const dir = (Math.sign(vx) || 1) as 1 | -1;
-        this.strike(g, m, 10 + this.half * 4 + this.level * .5, { dir, knock: 300, up: 340 });
+        this.strike(g, m, dmg, { dir, knock: 300, up: 340 });
         m.knocked = Math.max(m.knocked, .4);
         if (n === 0) this.cue('bowl', 0, false, .06);
         if (++n >= 3) break;
       }
-      if (n > 0) this.bowlHit.set(src, n);
-    };
-    for (const d of this.debris) if (Math.abs(d.vx) > 380 && !d.bounced) bump(d, d.x, d.y - 40, d.vx);
-    for (const f of mobs) if (f.hp > 0 && f.knocked > 0 && f.y < FLOOR - 20 && Math.abs(f.vx) > 360) bump(f, f.x, f.y - 50, f.vx, f);
+    }
+    if (n > 0) this.bowlHit.set(src, n);
+  }
+  private stepBowling(g: FightGame): void {
+    let hasRunner = false;
+    for (let i = 0; i < this.debris.length; i++) {
+      const d = this.debris[i];
+      if (!d.bounced && Math.abs(d.vx) > 380) { hasRunner = true; break; }
+    }
+    const mobs = this.bowlMobs;
+    mobs.length = 0;
+    let hasFastMob = false;
+    for (let i = 0; i < g.fighters.length; i++) {
+      const f = g.fighters[i];
+      if (!f.mob || f.hp <= 0 || f.mob.elite || f.mob.wall) continue;
+      mobs.push(f);
+      if (!hasFastMob && f.knocked > 0 && f.y < FLOOR - 20 && Math.abs(f.vx) > 360) hasFastMob = true;
+    }
+    if (!mobs.length || (!hasRunner && !hasFastMob)) { mobs.length = 0; return; }
+    for (let i = 0; i < 16; i++) this.bowlBuckets[i].length = 0;
+    for (let i = 0; i < mobs.length; i++) {
+      const m = mobs[i];
+      const bi = Math.max(0, Math.min(15, (m.x / 64) | 0));
+      this.bowlBuckets[bi].push(m);
+    }
+    if (hasRunner) {
+      for (let i = 0; i < this.debris.length; i++) {
+        const d = this.debris[i];
+        if (!d.bounced && Math.abs(d.vx) > 380) this.bowlBump(g, d, d.x, d.y - 40, d.vx);
+      }
+    }
+    if (hasFastMob) {
+      for (let i = 0; i < mobs.length; i++) {
+        const f = mobs[i];
+        if (f.hp > 0 && f.knocked > 0 && f.y < FLOOR - 20 && Math.abs(f.vx) > 360) this.bowlBump(g, f, f.x, f.y - 50, f.vx, f);
+      }
+    }
+    for (let i = 0; i < 16; i++) this.bowlBuckets[i].length = 0;
     mobs.length = 0;
   }
 

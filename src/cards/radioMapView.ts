@@ -214,7 +214,12 @@ export class RadioMapView {
 
   private $<T extends Element = HTMLElement>(sel: string): T { return this.el.querySelector(sel) as T; }
 
+  private beamRaf = 0;
+  private beamViewBox = '';
+  private beamPoly: SVGPolygonElement | null = null;
+
   destroy(): void {
+    if (this.beamRaf) { cancelAnimationFrame(this.beamRaf); this.beamRaf = 0; }
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
   }
@@ -263,7 +268,11 @@ export class RadioMapView {
   }
 
   private onScroll = (): void => {
-    this.renderBeam();
+    if (this.selectedId === null || this.beamRaf) return;
+    this.beamRaf = requestAnimationFrame(() => {
+      this.beamRaf = 0;
+      this.renderBeam();
+    });
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -616,20 +625,19 @@ export class RadioMapView {
   private renderBeam(): void {
     const svg = this.$<SVGSVGElement>('.rm-beam');
     if (this.selectedId === null) {
-      svg.innerHTML = '';
+      if (this.beamPoly) this.beamPoly.style.display = 'none';
       return;
     }
     const vw = window.innerWidth, vh = window.innerHeight;
     const phone = vh <= 500 || vw <= 960;
-    svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
     const worldRect = this.$('.rm-map-world').getBoundingClientRect();
-    const [nx, ny] = this.nodePos[this.selectedId] ?? [0, 0];
-    const sx = worldRect.left + nx, sy = worldRect.top + ny;
-    const halfStart = phone ? 9 : 14;
-    const ex = vw + 20;
-    const ey = sy - (ex - sx) * (phone ? 0.25 : 0.28);
-    const halfEnd = phone ? 30 : 52;
-    svg.innerHTML = `
+    const vb = `0 0 ${vw} ${vh}`;
+    if (this.beamViewBox !== vb) {
+      this.beamViewBox = vb;
+      svg.setAttribute('viewBox', vb);
+    }
+    if (!this.beamPoly || !this.beamPoly.isConnected) {
+      svg.innerHTML = `
       <defs>
         <linearGradient id="rm-amber-beam" x1="0%" y1="100%" x2="100%" y2="0%">
           <stop offset="0%" stop-color="#f7bc45" stop-opacity="0.96"/>
@@ -637,7 +645,19 @@ export class RadioMapView {
           <stop offset="100%" stop-color="#c97d28" stop-opacity="0.82"/>
         </linearGradient>
       </defs>
-      <polygon points="${sx},${sy - halfStart} ${ex},${ey - halfEnd} ${ex},${ey + halfEnd} ${sx},${sy + halfStart}" fill="url(#rm-amber-beam)"/>`;
+      <polygon fill="url(#rm-amber-beam)"/>`;
+      this.beamPoly = svg.querySelector('polygon');
+    }
+    const [nx, ny] = this.nodePos[this.selectedId] ?? [0, 0];
+    const sx = worldRect.left + nx, sy = worldRect.top + ny;
+    const halfStart = phone ? 9 : 14;
+    const ex = vw + 20;
+    const ey = sy - (ex - sx) * (phone ? 0.25 : 0.28);
+    const halfEnd = phone ? 30 : 52;
+    if (this.beamPoly) {
+      this.beamPoly.style.display = '';
+      this.beamPoly.setAttribute('points', `${sx},${sy - halfStart} ${ex},${ey - halfEnd} ${ex},${ey + halfEnd} ${sx},${sy + halfStart}`);
+    }
   }
 
   private getNoisePat(): HTMLCanvasElement {

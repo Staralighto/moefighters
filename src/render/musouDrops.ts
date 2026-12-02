@@ -15,7 +15,7 @@ import type { CamView } from './musouCam.ts';
 
 const CAT_COL: Record<CardCat, string> = { weapon: '#76e7ff', normal: '#FDE979', skill: '#ff6fa8', stat: '#eef0fa', evo: '#E9C46A' };
 
-/** 有专属收藏品图的角色（docs/musou-items.md）。进化卡显示主角的收藏品；没有的显示所属乐队徽章，没有乐队（或隐藏乐队）用通用徽章。 */
+/** 有专属收藏品图的角色。进化卡显示主角的收藏品；没有的显示所属乐队徽章，没有乐队（或隐藏乐队）用通用徽章。 */
 const COLLECTIBLES = new Set(['tomori', 'anon', 'mutsumi', 'sakiko', 'tae', 'moca', 'yukina', 'kanon', 'misaki', 'chuchu', 'ryo', 'nijika', 'nina', 'miyako', 'viola', 'hotaru', 'bocchi', 'rimi', 'sayo', 'mana']);
 const BADGES = new Set(['mygo', 'ave-mujica', 'yumemita', 'poppin-party', 'pastel-palettes', 'roselia', 'hello-happy', 'sumimi', 'afterglow', 'raise-a-suilen', 'morfonica', 'millsage', 'ikka-dumb-rock', 'kessoku-band', 'togenashi-togeari']);
 const evoCache = new Map<string, string>();
@@ -186,11 +186,21 @@ export function drawDropsWorld(c: CanvasRenderingContext2D, g: FightGame, m: Mus
 
 /* ---- 界面层：地面线下方的说明卡 ---- */
 
+const fitCache = new Map<string, string>();
 function fit(c: CanvasRenderingContext2D, text: string, max: number): string {
-  if (c.measureText(text).width <= max) return text;
-  let s = text;
-  while (s.length > 1 && c.measureText(s + '…').width > max) s = s.slice(0, -1);
-  return s + '…';
+  const key = `${c.font}|${Math.round(max)}|${text}`;
+  const hit = fitCache.get(key);
+  if (hit !== undefined) return hit;
+  let out: string;
+  if (c.measureText(text).width <= max) out = text;
+  else {
+    let s = text;
+    while (s.length > 1 && c.measureText(s + '…').width > max) s = s.slice(0, -1);
+    out = s + '…';
+  }
+  if (fitCache.size >= 128) fitCache.clear();
+  fitCache.set(key, out);
+  return out;
 }
 
 export function drawDropsUi(c: CanvasRenderingContext2D, g: FightGame, m: MusouDirector, cam: CamView, w: number, h: number): void {

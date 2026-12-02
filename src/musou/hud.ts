@@ -34,12 +34,22 @@ export function syncMusouAudio(g: FightGame, m: MusouDirector): void {
   m.sounds.length = 0;
 }
 
+let hudSide2: HTMLElement | null = null;
+let lastKills = -1;
+let lastKillsText = '';
+
 export function musouHud(g: FightGame, m: MusouDirector): void {
-  $('hud-ally').hidden = true;
-  $('hud-enemy2').hidden = true;
+  const ally = $('hud-ally');
+  if (!ally.hidden) ally.hidden = true;
+  const enemy2 = $('hud-enemy2');
+  if (!enemy2.hidden) enemy2.hidden = true;
   const p1 = g.fighters[0];
   setText($('hud-name1'), p1.data.name);
-  setText($('score1'), `${m.kills.toLocaleString('en-US')} 击破`);
+  if (m.kills !== lastKills) {
+    lastKills = m.kills;
+    lastKillsText = `${m.kills.toLocaleString('en-US')} 击破`;
+  }
+  setText($('score1'), lastKillsText);
   const av1 = $('hud-avatar1') as HTMLImageElement;
   if (av1.hidden) av1.hidden = false;
   face(av1, p1.data.id);
@@ -60,8 +70,8 @@ export function musouHud(g: FightGame, m: MusouDirector): void {
 
   // 右侧：Boss 在场才出现，平时整块留空（不显示假血条）。
   const boss = m.activeBoss();
-  const side = $('hp2').closest('.hud-player') as HTMLElement;
-  side.classList.toggle('musou-idle', !boss);
+  if (!hudSide2 || !hudSide2.isConnected) hudSide2 = $('hp2').closest('.hud-player') as HTMLElement;
+  hudSide2.classList.toggle('musou-idle', !boss);
   if (boss) {
     setText($('hud-name2'), `梦魇 · ${boss.data.name}`);
     setText($('score2'), 'BOSS');
@@ -78,7 +88,7 @@ export function musouHud(g: FightGame, m: MusouDirector): void {
   const bar = $('musou-song');
   if (bar.hidden) bar.hidden = false;
   setW(bar.firstElementChild as HTMLElement, m.phase === 'shift' ? 100 : m.songP * 100);
-  bar.dataset.tag = m.song.tag;
+  if (bar.dataset.tag !== m.song.tag) bar.dataset.tag = m.song.tag;
   // 歌曲进度条上标出这首歌的副歌段；FEVER 中整条亮起来。
   const songKey = `${m.half}|${m.song.title}`;
   if (bar.dataset.key !== songKey) {

@@ -567,7 +567,7 @@ nav { display: flex; gap: 8px; align-items: center; }
 .set-actions button { min-width: 0; padding: .65em .8em; border-radius: 12px; white-space: nowrap; font-weight: 700; }
 .set-primary { background: var(--primary); color: var(--on-primary); border-color: transparent; font-weight: 800; }
 .set-primary:disabled { opacity: .45; cursor: not-allowed; }
-/* 按钮四级（docs/device-adaptation.md「按钮层级」）：
+/* 按钮四级（「按钮层级」）：
    主要 = .set-primary（粉色实心，一屏最多一个）；次要 = 默认按钮（面板底 + 细描边）；
    取消 = 默认按钮放在主要按钮左边（同高、同圆角，只靠底色区分）；危险 = .btn-danger（不实心，红色字和描边，删除 / 重置 / 放弃才用）。
    状态：按下（缩一点 + 提亮，触屏热区内也亮，见 .pressing）、禁用（半透明 + 禁止光标，点了会抖并发 deny）、处理中（aria-busy：半透明、不接点击）。 */
@@ -1243,7 +1243,7 @@ body.pause-peek-on .touchpad { visibility: hidden; }
 @keyframes buff-picker-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
 
 #battle-skills { margin-top: 12px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-/* Mid-fight text density runs on data-tier (docs/skill-desc-guide.md §1): 1 names only,
+/* Mid-fight text density runs on data-tier: 1 names only,
    2 adds the standalone mechanic brief, 3 swaps in the nums line and the same mechanics plus
    their numbers. Tier 2 is the default and the only tier most players read. */
 /* The card is a three-column grid — key | name | cooldown readout — whose wrapper div is
@@ -2140,7 +2140,7 @@ dialog { border-radius: 18px; }
    重击放在以攻击键为圆心的扇面里，填技能行和格挡之间的空：
    - 方向：三号技能方向（约 196.7°）和格挡方向（90°）的角平分线，约 143.4°；两边留缝一样宽。
    - 半径：格挡半径（0.8 × --btn + 8px）和三号技能半径（约 1.313 × --atk）的平均，落在同一条弧带上。
-   以 --atk 为单位展开成 right / bottom（换算见 docs/controls-plan.md）。 */
+   以 --atk 为单位展开成 right / bottom。 */
 .touchpad .tp-actions .hvy, .touchpad .tp-actions .evade { display: none; }
 body.pad-adv .touchpad.in-tower .tp-actions .hvy,
 body.pad-adv .touchpad.in-tower .tp-actions .evade { display: grid; position: absolute; }

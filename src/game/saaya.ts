@@ -438,6 +438,7 @@ SCRIPTS['saaya-bake'] = Object.assign(SCRIPTS['saaya-bake'] ?? {}, {
 
 /** A body left kneaded by a bake that is no longer running (she was hit, KO'd, the round reset) springs back. */
 STEP_WATCHERS.push((g, f) => {
+  if (!f.mods.length) return;
   const m = f.mods.find(x => x.kind === 'knead' && x.left > 0);
   if (!m) return;
   const baker = m.from != null ? g.fighterById(m.from) : undefined;

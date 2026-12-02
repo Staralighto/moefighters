@@ -4,14 +4,16 @@
    - 敌人用固定阵位：左右按人数摆开，「远」的往后排抬高、缩小（只在绘制里，renderer 读 depth()）。
    挂法照音浪无双：GameOptions.createCard → game.card，game.step 每步调 step()。 */
 import type { CharacterData, Skill } from '../data/types.ts';
-import { FLOOR, X_MAX, X_MIN, clamp } from '../game/constants.ts';
+import { FLOOR, W, X_MAX, X_MIN, clamp } from '../game/constants.ts';
 import { makeFighter, type Fighter } from '../game/fighter.ts';
 import type { FightGame } from '../game/game.ts';
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
 import type { ImageCache } from '../assets/loader.ts';
+import type { MusouSound, StorySound } from '../audio/sfx.ts';
+import { reducedMotion } from '../ui/motion.ts';
 import { ACTION_GAP, ACTION_MAX, CUT_DUR, MOB_TEMPO, ENGINE_HP, FAR_LIFT, FAR_SCALE, GAP_FAR, GAP_MAX, GAP_MIN, GAP_NEAR, HOME_X, LANES, WALK_TIME } from './constants.ts';
-import type { Act, CardBattle, Snap } from './battle.ts';
-import { CardVfx } from './vfx.ts';
+import type { Act, CardBattle, Seg, Snap } from './battle.ts';
+import { CardVfx, FX_META, fxDuration, type CardSfxCue } from './vfx.ts';
 
 const MOB_COLOR: Record<string, string> = { fan: '#38bdf8', glow: '#c084fc', amp: '#a78bfa', guard: '#76e7ff' };
 
@@ -30,6 +32,7 @@ function mobData(kind: string): CharacterData {
 }
 
 type Phase = 'walk' | 'cast' | 'play' | 'settle' | 'gap';
+interface SchedHit { at: number; seg: Seg; hitIndex: number }
 interface Running {
   act: Act;
   phase: Phase;
@@ -38,6 +41,12 @@ interface Running {
   standX: number;
   /** 每个目标还没揭晓的段（按顺序）。 */
   left: Map<number, Act['segs']>;
+  /** 无角色出招（still）动作的分帧揭晓时间表。 */
+  sched: SchedHit[];
+  fxWait: number;
+  customHit: boolean;
+  hitSfx?: CardSfxCue;
+  impactShake: number;
   cast: boolean;
   boost: number;
   assist: Fighter | null;
@@ -55,6 +64,9 @@ export interface CardHooks {
   charOf?(id: string): CharacterData | undefined;
   /** 藏品触发图标脉冲提示。 */
   relicPulse?(id: string): void;
+  /** 合成音效（复用音浪无双 / 剧情合成器，不改格斗核心音频协议）。 */
+  sound?(kind: MusouSound, n?: number): void;
+  storySound?(kind: StorySound): void;
 }
 
 export class CardDirector {
@@ -71,13 +83,19 @@ export class CardDirector {
   focus: number[] = [];
   readonly fighters = new Map<number, Fighter>();
   readonly vfx = new CardVfx();
+  private readonly g: FightGame;
+  private readonly battle: CardBattle;
+  private readonly hooks: CardHooks;
   private queue: Act[] = [];
   private cur: Running | null = null;
   private lift = new Map<number, number>();
   private dead = new Map<number, number>();
   private wasBusy = false;
 
-  constructor(private readonly g: FightGame, private readonly battle: CardBattle, private readonly hooks: CardHooks) {
+  constructor(g: FightGame, battle: CardBattle, hooks: CardHooks) {
+    this.g = g;
+    this.battle = battle;
+    this.hooks = hooks;
     this.vfx.setAmbient(battle.relics, battle.noise);
     this.shown = battle.snapshot();
     const p = g.fighters[0];
@@ -169,6 +187,10 @@ export class CardDirector {
   /* ---------- 每步 ---------- */
 
   step(g: FightGame, dt: number): void {
+    this.vfx.setBattleState({
+      ...this.battle.ambientState(),
+      playerX: this.fighters.get(0)?.x ?? HOME_X,
+    });
     this.vfx.step(dt);
     // 引擎的体力每一步都写回：引擎算出的伤害丢掉，只留「这一步有没有打中」这个信号。
     const hitNow = new Set<number>();
@@ -223,28 +245,74 @@ export class CardDirector {
     f.moveMul = clamp(Math.abs(dx) / (Math.max(60, f.data.speed) * WALK_TIME), 1.2, 9);
   }
 
+  private playCue(cue: CardSfxCue | undefined, step = 0): void {
+    if (!cue) return;
+    if (cue.musou && this.hooks.sound) {
+      this.hooks.sound(cue.musou, cue.n !== undefined ? cue.n + step : step);
+    } else if (cue.story && this.hooks.storySound) {
+      this.hooks.storySound(cue.story);
+    } else {
+      this.g.audio.play(cue.fallback);
+    }
+  }
+
   /* ---------- 一个动作 ---------- */
 
   private begin(act: Act): void {
     for (const m of act.moves) this.setDist(m.id, m.dist);
-    const r: Running = { act, phase: 'walk', t: 0, actor: null, standX: 0, left: new Map(), cast: false, boost: 1, assist: null, swapped: [] };
+    const spec = act.fxId ? FX_META[act.fxId] : undefined;
+    const power = act.fxPower ?? 1;
+    const timing = act.fxId ? fxDuration(act.fxId, act.segs.length, power) : { dur: 0, wait: 0.26 };
+    const r: Running = {
+      act, phase: 'walk', t: 0, actor: null, standX: 0, left: new Map(),
+      sched: [], fxWait: timing.wait, customHit: !!spec?.customHit, hitSfx: spec?.hitSfx,
+      impactShake: 0, cast: false, boost: 1, assist: null, swapped: [],
+    };
     for (const s of act.segs) { const l = r.left.get(s.to) ?? []; l.push(s); r.left.set(s.to, l); }
     this.focus = [act.actor, ...act.targets];
     if (act.relicId) this.hooks.relicPulse?.(act.relicId);
-    if (act.fxId) {
+
+    const card = act.card;
+    // 只结算、不放招：状态跳字、通用牌、藏品爆发、灼烧、眩晕、后撤、敌方远程干扰电波。
+    const still = !card
+      || (act.slot === -1 && (act.actor === 0 || card.dmg <= 0 || act.fxId === 'boss-jam'))
+      || act.kind === 'burn' || act.kind === 'stun' || act.kind === 'retreat'
+      || act.kind === 'relic' || act.kind === 'status';
+
+    if (act.fxId && spec) {
       const ax = this.fighters.get(act.actor)?.x ?? HOME_X;
       const txs = act.targets.map(id => this.fighters.get(id)?.x).filter((x): x is number => x !== undefined);
-      this.vfx.spawn(act.fxId, ax, txs);
-      if (act.kind === 'relic') {
-        this.g.shake = Math.max(this.g.shake, 7);
-        this.g.audio.play(act.fxId === 'drop-rig' || act.fxId === 'speaker-wall' ? 'slam' : 'cast');
+      const primaryX = this.fighters.get(act.primary)?.x ?? txs[0] ?? W * 0.65;
+      this.vfx.spawn(act.fxId, ax, txs, {
+        primaryX, power, hits: Math.max(1, act.segs.length), dur: timing.dur,
+      });
+      this.playCue(spec.sfx);
+      const shakeAmt = spec.shake ?? 0;
+      if (shakeAmt > 0) {
+        if (still && spec.hitAt !== undefined && act.segs.length > 0) {
+          r.impactShake = shakeAmt;
+        } else if (!reducedMotion()) {
+          this.g.shake = Math.max(this.g.shake, shakeAmt);
+        }
       }
     }
-    const card = act.card;
-    // 只结算、不放招：状态跳字、通用牌、藏品爆发、灼烧、眩晕、后撤。
-    const still = !card || (act.slot === -1 && (act.actor === 0 || card.dmg <= 0)) || act.kind === 'burn' || act.kind === 'stun' || act.kind === 'retreat' || act.kind === 'relic' || act.kind === 'status';
+
     if (still) {
       r.phase = act.fxId || act.kind === 'relic' ? 'play' : 'settle';
+      // 安排分帧 / 同步命中揭晓时间表（如即兴独奏多段、鼓槌三连、天降灯架落地瞬间）。
+      if (act.segs.length > 0 && spec && act.fxId) {
+        const hitAt = spec.hitAt ?? 0.35;
+        if (spec.hitEnd !== undefined && act.segs.length > 1) {
+          const n = act.segs.length;
+          for (let i = 0; i < n; i++) {
+            const frac = hitAt + (i / (n - 1)) * (spec.hitEnd - hitAt);
+            r.sched.push({ at: frac * timing.dur, seg: act.segs[i], hitIndex: i });
+          }
+        } else {
+          const at = hitAt * timing.dur;
+          act.segs.forEach((seg, i) => r.sched.push({ at, seg, hitIndex: i }));
+        }
+      }
       const who = this.fighters.get(act.actor);
       if (card && who && card.dmg <= 0 && !act.fxId) {
         const lift = this.depth(who)?.lift ?? 0;
@@ -256,8 +324,10 @@ export class CardDirector {
           this.g.audio.play('cast', who.id);
         }
       }
-      if (act.kind === 'burn') for (const id of act.targets) { const f = this.fighters.get(id); if (f) this.g.sparks(f.x, f.y - 80 - (this.depth(f)?.lift ?? 0), '#ff9a5a', 18, .9); }
-      if (act.kind === 'retreat') { r.phase = 'gap'; r.t = -.25; }
+      if (act.kind === 'burn' && !act.fxId) {
+        for (const id of act.targets) { const f = this.fighters.get(id); if (f) this.g.sparks(f.x, f.y - 80 - (this.depth(f)?.lift ?? 0), '#ff9a5a', 18, .9); }
+      }
+      if (act.kind === 'retreat' && !act.fxId) { r.phase = 'gap'; r.t = -.25; }
       this.cur = r;
       return;
     }
@@ -291,8 +361,14 @@ export class CardDirector {
     this.cur = r;
   }
 
+  private slotOf(act: Act): number {
+    if (act.slot >= 0) return act.slot;
+    if (act.card?.genericId === 'boss-charge') return 1;
+    return 0;
+  }
+
   private skillOf(f: Fighter, act: Act): Skill {
-    const slot = act.slot >= 0 ? act.slot : 0;
+    const slot = this.slotOf(act);
     return f.data.skills[slot] ?? f.data.skills[0];
   }
 
@@ -313,13 +389,34 @@ export class CardDirector {
       return;
     }
     if (r.phase === 'play') {
-      // 引擎打中一次 → 揭晓这个目标的下一段。
-      for (const id of hitNow) {
-        const segs = r.left.get(id);
-        if (segs?.length) this.reveal(segs.shift()!, false);
+      if (!actor && r.sched.length) {
+        let fired = false;
+        while (r.sched.length && r.sched[0].at <= r.t) {
+          const item = r.sched.shift()!;
+          const segs = r.left.get(item.seg.to);
+          if (segs) {
+            const idx = segs.indexOf(item.seg);
+            if (idx >= 0) segs.splice(idx, 1);
+          }
+          this.reveal(item.seg, !r.customHit, true);
+          if (!fired) {
+            fired = true;
+            if (r.hitSfx) this.playCue(r.hitSfx, item.hitIndex);
+            if (r.impactShake > 0) {
+              if (!reducedMotion()) this.g.shake = Math.max(this.g.shake, r.impactShake);
+              r.impactShake = 0;
+            }
+          }
+        }
+      } else {
+        // 引擎打中一次 → 揭晓这个目标的下一段。
+        for (const id of hitNow) {
+          const segs = r.left.get(id);
+          if (segs?.length) this.reveal(segs.shift()!, false, false);
+        }
       }
       const owner = actor?.id ?? -1;
-      const fxWait = !actor ? r.t >= 0.26 : false;
+      const fxWait = !actor ? r.t >= r.fxWait : false;
       const done = !actor ? fxWait : (!actor.attack && !g.projectiles.some(p => p.owner === owner && p.life > 0) && g.timeStop === null && r.t > .12);
       if (done || r.t > ACTION_MAX) { r.phase = 'settle'; r.t = 0; }
       return;
@@ -339,7 +436,7 @@ export class CardDirector {
 
   private cast(r: Running, actor: Fighter): void {
     const g = this.g, act = r.act;
-    const slot = act.slot >= 0 ? act.slot : 0;
+    const slot = this.slotOf(act);
     const target = this.fighters.get(act.primary);
     // 这一招只让目标挨打：其他对面的人这一下临时算作自己人（引擎的群体判定、追踪弹都只认目标）。
     const targets = new Set(act.targets.map(id => this.fighters.get(id)).filter(Boolean) as Fighter[]);
@@ -370,7 +467,7 @@ export class CardDirector {
   }
 
   /** 揭晓一段：扣卡牌的体力 / 格挡，飘卡牌的数字。 */
-  private reveal(s: Act['segs'][number], generic: boolean): void {
+  private reveal(s: Act['segs'][number], generic: boolean, fromFx = false): void {
     const f = this.fighters.get(s.to);
     const snap = this.shown[s.to];
     if (!snap) return;
@@ -387,7 +484,10 @@ export class CardDirector {
       if (generic && (s.hp > 0 || s.block > 0)) {
         this.g.sparks(f.x, f.y - 90 - lift, '#ffffff', 14, 1);
         this.g.effect('hit', f.x, f.y - 90 - lift, '#ffffff', .25, { radius: 30 });
-        this.g.audio.play('hit');
+        if (!fromFx) this.g.audio.play('hit');
+        f.hitFlash = .12;
+      } else if (fromFx && (s.hp > 0 || s.block > 0)) {
+        this.g.sparks(f.x, f.y - 90 - lift, s.hp > 0 ? '#ffe8d6' : '#9fe3ff', 9, 0.85);
         f.hitFlash = .12;
       }
       this.say(s.miss ? '打空' : s.hp > 0 ? '-' + s.hp : s.block > 0 ? '格挡' : '0', f.x + (this.g.random() - .5) * 26, y, s.miss ? '#d9b8ff' : s.hp > 0 ? '#ffffff' : '#9fe3ff', s.hp > 0 ? 26 : 18);
@@ -404,7 +504,12 @@ export class CardDirector {
   /** 动作收尾：没揭晓的段补上（通用命中特效），状态字，死亡，清掉引擎残留。 */
   private finish(r: Running, quiet: boolean): void {
     const g = this.g;
-    for (const [, segs] of r.left) while (segs.length) { const s = segs.shift()!; if (quiet) this.shown = this.shown.map(x => x.id === s.to ? { ...x, hp: Math.max(0, x.hp - s.hp), block: Math.max(0, x.block - s.block) } : x); else this.reveal(s, true); }
+    r.sched = [];
+    for (const [, segs] of r.left) while (segs.length) {
+      const s = segs.shift()!;
+      if (quiet) this.shown = this.shown.map(x => x.id === s.to ? { ...x, hp: Math.max(0, x.hp - s.hp), block: Math.max(0, x.block - s.block) } : x);
+      else this.reveal(s, !r.customHit, r.customHit);
+    }
     if (!quiet) {
       let i = 0;
       for (const t of r.act.texts) {

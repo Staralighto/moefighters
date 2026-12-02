@@ -93,7 +93,11 @@ export function dec(v: unknown): unknown {
     let base: Skill | undefined;
     if ('$a' in o) base = AIR_SKILLS[o.$a as number];
     else if ('$k' in o) { const c = ROSTER_BY_ID.get(String(o.c)); base = c ? allSkills(c)[o.$k as number] : undefined; }
-    else base = o.$s as Skill;
+    else if (o.$s && typeof o.$s === 'object' && !Array.isArray(o.$s)) {
+      const safe: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(o.$s as Record<string, unknown>)) if (isWireField(k)) safe[k] = dec(x);
+      base = safe as unknown as Skill;
+    }
     if (!base) return undefined;
     return typeof o.range === 'number' ? { ...base, range: o.range, damage: o.damage as number } : base;
   }

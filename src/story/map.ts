@@ -291,8 +291,8 @@ function dotPattern(cx: CanvasRenderingContext2D, step: number, dpr: number): Ca
 }
 
 function drawBg(t: number): void {
-  // 剧情演出盖在地图上时不画（看不见，白占一份帧时间）。尺寸用 offsetWidth/Height：不像 getBoundingClientRect 那样每帧带出变换计算。
-  if (document.documentElement.classList.contains('story-on')) return;
+  // 剧情演出、标签页隐藏或模态框盖在地图上时不画（看不见，白占一份帧时间）。尺寸用 offsetWidth/Height：不像 getBoundingClientRect 那样每帧带出变换计算。
+  if (document.hidden || document.documentElement.classList.contains('story-on') || document.querySelector('dialog[open]')) return;
   const W = root.offsetWidth, H = root.offsetHeight, dpr = Math.min(2, devicePixelRatio || 1);
   if (!W || !H) return;
   if (bg.width !== Math.round(W * dpr) || bg.height !== Math.round(H * dpr)) { bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr); }

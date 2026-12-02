@@ -121,6 +121,7 @@ SCRIPTS[`${ID}-quote`] = {
   },
 };
 STEP_WATCHERS.push((g, f, dt) => {
+  if (!f.mods.length) return;
   const m = f.mods.find(x => x.kind === 'snap' && x.left > 0);
   if (!m) return;
   m.acc = (m.acc ?? 0) - dt;

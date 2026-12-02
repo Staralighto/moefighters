@@ -385,8 +385,12 @@ export function castOf(run: Run, foes: FoeSpec[]): CharacterData[] {
 }
 
 export function extraAssetsOf(run: Run): string[] {
-  return [...new Set([
+  const out = new Set<string>([
     ...genericArtSources([...run.deck, run.lCard]),
     ...relicAssetSources(run.relics),
-  ])];
+    '/musou/slam-shockwave.webp',
+    '/musou/objects/prop-crate.png',
+  ]);
+  if (run.noise >= NOISE_DISTORTED) out.add('/musou/objects/giant-tower.png');
+  return [...out];
 }

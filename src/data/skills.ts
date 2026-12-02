@@ -5,7 +5,7 @@ const KEYS = ['J', 'K', 'U', 'I', 'O', 'L'];
 type Template = Omit<Skill, 'key' | 'name' | 'super' | 'type'>;
 
 /* Numbers are the arcade baseline; per-character tweaks go through `extra`.
-   Copy follows docs/skill-desc-guide.md: the two tiers never show at once, and the battle table
+   The two tiers never show at once, and the battle table
    opens on tier 2, so `brief` must stand on its own — action or type plus every mechanic that
    changes how the move is used or defended against, and no tunable numbers. `detail` states that
    same mechanic set with the numbers the nums line (damage / count / cooldown / cost) cannot show.

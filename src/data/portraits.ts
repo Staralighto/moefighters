@@ -9,7 +9,7 @@
    换图 / 加新角色：改交付表 → npm run portraits → 看 素材/fighter-portraits/_check/faces.png 的粉圈是否落在脸上，
    不准的在下面 FACE_FIX 里写正确值。交付表里没有的角色返回 null，两处界面各自退回无立绘的样子。
 
-   规格（docs/fighter-portrait-sop-v1.md）：2:3 透明图，人物占画高 85–90%，脚底大约在 93%。
+   规格：2:3 透明图，人物占画高 85–90%，脚底大约在 93%。
    face 是脸中心在整张图里的比例坐标（0–1），快切按它对位，VS 过场按它居中。 */
 import { PORTRAITS } from './portraits.gen.ts';
 

@@ -1,5 +1,5 @@
 /* 开发用检测工具，只在 npm run dev 下加载（main.ts 动态 import），挂到已有的 window.__mf 上。
-   用法见 docs/motion-and-loading.md「验证」。浏览器面板被隐藏时页面不出帧：动画 finish、媒体查询 change、resize 都不派发，
+   开发工具 window.__mf。浏览器面板被隐藏时页面不出帧：动画 finish、媒体查询 change、resize 都不派发，
    所以先 __mf.reduce(true) 走无动画路径，改视口后先截一张图（强制出一帧）再 __mf.scan()。
 
    __mf.go('shop' | 'locker' | 'tasks' | 'music' | 'battle' | 'stage' | 'moves')  打开后台页（null = 回大厅 / 选人页）

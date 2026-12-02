@@ -177,6 +177,7 @@ SCRIPTS['tensora-egg'] = { update: step_egg, emit: emit_egg, shot: shot_egg, ski
 
 /** 耶不出来: the cast fell while she was still straining. A sad little puff, and half the wait comes back. */
 STEP_WATCHERS.push((g, f) => {
+  if (!f.mods.length) return;
   const m = f.mods.find(x => x.kind === 'strain' && x.left > 0);
   if (!m) return;
   if (f.attack && f.attack.skill.fx === 'tensora-egg') return;

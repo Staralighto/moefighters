@@ -306,7 +306,7 @@ export const ROSTER: CharacterData[] = [
     },
     // 闪光灯与自拍滤镜：J / K 留下粉色月牙与闪粉（render/anonFx.ts）。
     aura: { swing: 'anon-swing' },
-    // 终幕 · 不会再逃避了 (docs/finale-anon.md): a pink light crackling with lightning flies in, spirals round
+    // 终幕 · 不会再逃避了: a pink light crackling with lightning flies in, spirals round
     // her face, gathers into one point there and opens into light that lights the picture (render/finaleAnon.ts).
     finale: {
       fx: 'pink-meteor', art: '/finale/anon.png',

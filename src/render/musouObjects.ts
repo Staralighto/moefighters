@@ -151,25 +151,21 @@ export function drawSpikySoundwave(
     if (fade <= .02) continue;
     const baseR = rMin + (rMax - rMin) * u;
     const amp = (7 + u * 14) * (.7 + .3 * Math.sin(t * 28 + w * 2));
-    const trace = () => {
-      c.beginPath();
-      for (let i = 0; i <= spikes * 2; i++) {
-        const idx = i % (spikes * 2);
-        const a = idx * TAU / (spikes * 2) + w * .2;
-        const isTip = idx % 2 === 0;
-        const jit = Math.sin(t * 34 + idx * 2.3 + w * 1.9);
-        const r = baseR + (isTip ? amp * (.55 + .45 * jit) : -amp * .22);
-        const px = cx + Math.cos(a) * r;
-        const py = cy + Math.sin(a) * r * flatY;
-        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-      }
-      c.closePath();
-    };
-    trace();
+    c.beginPath();
+    for (let i = 0; i <= spikes * 2; i++) {
+      const idx = i % (spikes * 2);
+      const a = idx * TAU / (spikes * 2) + w * .2;
+      const isTip = idx % 2 === 0;
+      const jit = Math.sin(t * 34 + idx * 2.3 + w * 1.9);
+      const r = baseR + (isTip ? amp * (.55 + .45 * jit) : -amp * .22);
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r * flatY;
+      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+    }
+    c.closePath();
     c.strokeStyle = hexA(color, alpha * .42 * fade);
     c.lineWidth = 3.6;
     c.stroke();
-    trace();
     c.strokeStyle = hexA('#fff4fa', alpha * .85 * fade);
     c.lineWidth = 1.25;
     c.stroke();

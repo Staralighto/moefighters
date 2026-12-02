@@ -530,6 +530,34 @@ const TRACK_COLS: Record<GrooveMove, string> = {
   jab: '#7fe7ff', heavy: '#FDE979', skill: '#ff5ea8', dash: '#5cf2d6', slam: '#ff8a4c', toy: '#c8f181',
 };
 
+let vinylDiscBake: HTMLCanvasElement | null = null;
+function getVinylDiscBake(R: number): HTMLCanvasElement | null {
+  if (vinylDiscBake) return vinylDiscBake;
+  if (typeof document === 'undefined') return null;
+  const s = (R + 2) * 2;
+  const cv = document.createElement('canvas');
+  cv.width = s; cv.height = s;
+  const g = cv.getContext('2d');
+  if (!g) return null;
+  g.translate(s / 2, s / 2);
+  const disc = g.createRadialGradient(0, 0, 8, 0, 0, R);
+  disc.addColorStop(0, '#222038');
+  disc.addColorStop(.5, '#12101f');
+  disc.addColorStop(1, '#090812');
+  g.fillStyle = disc;
+  g.beginPath(); g.arc(0, 0, R, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.08)';
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let rr = 20; rr <= R - 4; rr += 4) { g.moveTo(rr, 0); g.arc(0, 0, rr, 0, TAU); }
+  g.stroke();
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = 'rgba(255,255,255,.07)';
+  g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R - 2, -.35, .25); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R - 2, Math.PI - .35, Math.PI + .25); g.closePath(); g.fill();
+  return vinylDiscBake = cv;
+}
+
 /** 动态黑胶评分仪：真实角速度旋转、换招音轨环、唱针火花、卡碟抖动与 BPM 脉动。 */
 function drawVinylScore(c: CanvasRenderingContext2D, m: MusouDirector, w: number, t: number): void {
   const reduced = reducedMotion();
@@ -577,25 +605,20 @@ function drawVinylScore(c: CanvasRenderingContext2D, m: MusouDirector, w: number
   c.scale(sc, sc);
   c.rotate(vinylAng);
 
-  // 黑色乙烯基唱片底盘。
-  const disc = c.createRadialGradient(0, 0, 8, 0, 0, R);
-  disc.addColorStop(0, '#222038');
-  disc.addColorStop(.5, '#12101f');
-  disc.addColorStop(1, '#090812');
-  c.fillStyle = disc;
-  c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
-
-  // 同心细沟槽与斜向反光扇区。
-  c.strokeStyle = 'rgba(255,255,255,.08)';
-  c.lineWidth = 1;
-  for (let rr = 20; rr <= R - 4; rr += 4) {
-    c.beginPath(); c.arc(0, 0, rr, 0, TAU); c.stroke();
+  // 黑色乙烯基唱片底盘 + 同心细沟槽 + 斜向反光扇区（预烘焙）。
+  const bake = getVinylDiscBake(R);
+  if (bake) {
+    c.drawImage(bake, -bake.width / 2, -bake.height / 2);
+  } else {
+    const disc = c.createRadialGradient(0, 0, 8, 0, 0, R);
+    disc.addColorStop(0, '#222038');
+    disc.addColorStop(.5, '#12101f');
+    disc.addColorStop(1, '#090812');
+    c.fillStyle = disc;
+    c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
   }
   c.save();
   c.globalCompositeOperation = 'lighter';
-  c.fillStyle = 'rgba(255,255,255,.07)';
-  c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R - 2, -.35, .25); c.closePath(); c.fill();
-  c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R - 2, Math.PI - .35, Math.PI + .25); c.closePath(); c.fill();
 
   // 换招彩色音轨弧段：每种招式在盘面刻下一段发光轨道。
   for (let i = 0; i < m.grooveTracks.length; i++) {
@@ -1484,16 +1507,24 @@ function moveFx(c: CanvasRenderingContext2D, g: FightGame, m: MusouDirector, t: 
 /** 次数盾（头顶一排小格）、厚甲（钢灰小盾）、应援团长（青色旗）、带电反伤（红琥珀电刺）、狂暴态底光。 */
 function defenseFx(c: CanvasRenderingContext2D, g: FightGame, m: MusouDirector, t: number): void {
   c.save();
+  if (m.frenzyT > 0) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    c.fillStyle = 'rgba(255,70,90,.2)';
+    c.beginPath();
+    for (const f of g.fighters) {
+      const mob = f.mob;
+      if (!mob || mob.elite || f.hp <= 0 || f.y < FLOOR - 200) continue;
+      const fy = FLOOR - 4 + mob.depth * 16;
+      c.moveTo(f.x + 26, fy);
+      c.ellipse(f.x, fy, 26, 6, 0, 0, TAU);
+    }
+    c.fill();
+    c.restore();
+  }
   for (const f of g.fighters) {
     const mob = f.mob;
     if (!mob || f.hp <= 0 || f.y < FLOOR - 200) continue;
-    if (m.frenzyT > 0 && !mob.elite) {
-      c.save();
-      c.globalCompositeOperation = 'lighter';
-      c.fillStyle = 'rgba(255,70,90,.2)';
-      c.beginPath(); c.ellipse(f.x, FLOOR - 4 + mob.depth * 16, 26, 6, 0, 0, TAU); c.fill();
-      c.restore();
-    }
     if ((mob.thorns ?? 0) > 0) {
       const cy = f.y - 44 + mob.depth * 16;
       const pulseK = .75 + .25 * Math.sin(t * 24);
