@@ -21,6 +21,7 @@ import './tsugumi.ts';
 import './nijika.ts';
 import './kita.ts';
 import './shiori.ts';
+import './orimoe.ts';
 import './ryo.ts';
 import './nina.ts';
 import './subaru.ts';
@@ -171,7 +172,7 @@ const SUMMIT_VX = 2800;
 const SUMMIT_VY = -520;
 /** 漆黑呐喊: the unsealed buff clock, the damage it adds, and the price when it burns out. */
 export const SHOUT_TIME = 8;
-export const SHOUT_BONUS = 1.2;
+export const SHOUT_BONUS = 1.5;
 export const SHOUT_PRICE = .1;
 /** 奇独点: the well spawns this far ahead and drags bodies toward its centre. Airborne bodies feel a fraction of it. */
 const BLACKHOLE_DIST = 320;
@@ -188,7 +189,7 @@ const BEAT_MAX = 8;
 /** 吉他激奏: ten waves while the key stays down; each one reaches further, hits harder, shoves harder. */
 const RIFF_WAVES = 10;
 const RIFF_R0 = 144, RIFF_R1 = 240;
-const RIFF_D0 = 24, RIFF_D1 = 44;
+const RIFF_D0 = 48, RIFF_D1 = 68;
 const RIFF_K0 = 240, RIFF_K1 = 380;
 /** 吉他激奏: the tap cools from 2s; every extra wave adds its share of the rest, so a full
  *  10-wave channel sits at 7s from cast — about 2.5s left once the strum plays out. */
@@ -951,7 +952,7 @@ export function hit(g: FightGame, attacker: Fighter, defender: Fighter, skill: S
   noteBlow(g, defender, attacker, '', beforeReflect - attacker.hp);
   const rawKnock = skill.knock ?? (skill.type === 'light' ? 95 : skill.super ? 340 : 235);
   const knock = blocked && !skill.knockOnBlock ? 75 : rawKnock;
-  if (!quiet && !attackingMove?.noKnock && defender.invuln <= 0 && !endured) defender.vx = dir * knock * (braced || superBrace ? .5 : 1);
+  if (!quiet && !attackingMove?.noKnock && defender.invuln <= 0 && !endured) defender.vx = dir * knock * (braced || superBrace ? .5 : 1) * (defender.data.knockTaken ?? 1);
   else if (skill.react?.forceKnock) defender.vx = dir * knock;
   if (holdStill) { defender.vx = 0; defender.vy = 0; }
   if (!crowd || crowdFirst) g.shake = quiet ? 0 : blocked ? (perfect ? 3 : 2) : skill.shake ?? (skill.super ? 12 : skill.type === 'heavy' ? 7 : 4);
@@ -3006,23 +3007,19 @@ function emit_firebird(g: FightGame, f: Fighter, a: Attack): void {
 }
 
 function emit_summit(g: FightGame, f: Fighter, a: Attack): void {
-  const s = a.skill;
-  {
-      // 顶点: the shout carries through the whole stage. No damage — the wave only hurls
-      // everyone away as hard as the shove toss, and jumping does not clear it. The wave is
-      // a screen-facing ring centred on her body, not a floor ellipse.
-      g.effect('summit', f.x, f.y - 80, f.data.color, .6, { radius: 560 });
-      g.shake = Math.max(g.shake, 8);
-      for (const o of g.opponents(f)) {
-        if (o.hp <= 0 || isInvulnerable(o)) continue;
-        const dir = Math.sign(o.x - f.x) || f.facing;
-        o.vx = dir * SUMMIT_VX;
-        o.vy = SUMMIT_VY;
-        o.knocked = .9;
-        o.downTime = 0;
-        o.stun = Math.max(o.stun, .4);
-      }
-    }
+  // Let hit settle damage, then apply the wave's full-stage fling.
+  g.effect('summit', f.x, f.y - 80, f.data.color, .6, { radius: 560 });
+  const shake = Math.max(g.shake, 8);
+  for (const o of g.opponents(f)) {
+    if (!hit(g, f, o, a.skill, a) || o.hp <= 0 || isInvulnerable(o)) continue;
+    const dir = Math.sign(o.x - f.x) || f.facing;
+    o.vx = dir * SUMMIT_VX;
+    o.vy = SUMMIT_VY;
+    o.knocked = .9;
+    o.downTime = 0;
+    o.stun = Math.max(o.stun, .4);
+  }
+  g.shake = shake;
 }
 
 function after_star_fall(g: FightGame, p: Projectile, _dt: number): boolean {

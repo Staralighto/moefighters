@@ -3,6 +3,7 @@
    物品不做：商店货架的图已经够大，仓库小方格点一下就有方舟式的概览卡，长按再放大是重复。 */
 import { onLongPress } from './mobile.ts';
 import { ROSTER } from '../data/characters.ts';
+import { renderTerms } from '../data/glossary.ts';
 
 const KEYS = ['轻', '重', '技1', '技2', '技3', '必'];
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -16,7 +17,7 @@ export function bindPeeks(): void {
     card.className = 'peek-char';
     card.style.setProperty('--c', c.color);
     card.innerHTML = `<header><b>${esc(c.name)}</b><small>${esc(c.title)}</small></header><ol>`
-      + c.skills.slice(0, 6).map((s, i) => `<li${s.super ? ' class="ult"' : ''}><kbd>${KEYS[i] ?? ''}</kbd><span><b>${esc(s.name)}</b><small>${esc(s.brief)}</small></span></li>`).join('')
+      + c.skills.slice(0, 6).map((s, i) => `<li${s.super ? ' class="ult"' : ''}><kbd>${KEYS[i] ?? ''}</kbd><span><b>${esc(s.name)}</b><small>${renderTerms(s.brief, t => t.replaceAll('J / K', '轻 / 重'))}</small></span></li>`).join('')
       + '</ol>';
     return card;
   });

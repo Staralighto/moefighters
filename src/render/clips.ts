@@ -1204,6 +1204,34 @@ export const SHIORI_CHARTER = {
 /** The acolytes are her own art: the common light-attack hit cell under a gold wash. */
 export const SHIORI_ACOLYTE = { col: 3, row: 1 } as const;
 
+/* ---- 织萌: shared by src/game/orimoe.ts, the cell picks below and render/orimoeFx.ts ---- */
+/** 经线·天降 on the attack clock: pillar i lights its thin tell at `tell[i]` over the foe's x at that moment and
+ *  crashes `fall[i]` s later; whoever stands within `radius` of it then is hit (any height: it is floor-to-sky).
+ *  Damage and guard chip per pillar; the last one knocks down. She holds the arm down for `swipe` s after a crash. */
+export const ORIMOE_WARP = {
+  tell: [.18, .62, .94] as readonly number[],
+  fall: [.36, .26, .18] as readonly number[],
+  radius: 50, swipe: .16,
+  damage: [14, 16, 20] as readonly number[],
+  guard: [18, 22, 28] as readonly number[],
+} as const;
+/** 纬线·横贯: the floor seam tells from `tell`; at `run` the shuttle leaves the stage edge behind her and crosses to
+ *  the far edge at `speed` px/s. It catches a body whose feet are under `tall` px off the floor; the light cloth above
+ *  the thread is drawn to `veil` px (waist height) but only the thread hits. */
+export const ORIMOE_WEFT = { tell: .06, run: .42, speed: 2700, tall: 46, veil: 112, edge: 40 } as const;
+/** 收线: a.mode — the thread flies (from start, `speed` px/s, out to `reach`), caught and reeling them in over `pull` s
+ *  to `close` px in front of her, the bloom done, the thread snapped (blocked) or spent (missed). It flies `height` px
+ *  off the floor, so a body whose feet are higher has jumped it. */
+export const REEL = { fly: 0, pull: 1, done: 2, snap: 3 } as const;
+export const ORIMOE_REEL = { speed: 2100, reach: 900, height: 96, pull: .24, close: 74, latch: 8, tail: .34 } as const;
+/** 万象停织 on the attack clock: time stops at `stop` (until then she can be hit out of it); stitch i is sewn at
+ *  `stitches[i]`; the tapestry tears at `rip` (stop + 2 s), settling every stitch plus the finale at once. */
+export const ORIMOE_WEAVE = {
+  stop: .45,
+  stitches: [.66, .9, 1.12, 1.32, 1.5, 1.66, 1.81, 1.95] as readonly number[],
+  rip: 2.45,
+} as const;
+
 /* ---- 山田凉: shared by src/game/ryo.ts, the cell picks below and render/ryoFx.ts ---- */
 /** 路边的野草 on the attack clock: the weed is out of the ground at `pluck`; she chews until `chew`, when the meal pays
  *  `heal` hp (under `poor` 气 she is broke: `poorHeal` and `regen` hp/s for `regenTime` s). The `meals`-th meal inside
@@ -1783,6 +1811,33 @@ export function clipFor(f: Fighter): Clip {
     if (f.attack.skill.fx === 'shiori-charter') {
       const t = f.attack.t, S = SHIORI_CHARTER;
       return at('special', f.attack.index - 2, t < S.raise ? 0 : t < S.close ? 1 : 2);
+    }
+    // 经线·天降: the hand up while a thread is lit; the arm swept down at each crash; settled after the last.
+    // 纬线·横贯: the arm drawn across; the sweep out; settling. 收线: the hand drawn back; thrust out while the thread
+    // flies; the yank back once it holds (or snaps). 万象停织: arms spreading; arms wide through the stopped time; the
+    // hands lowered after the tear.
+    if (f.attack.skill.fx === 'orimoe-warp') {
+      const t = f.attack.t, S = ORIMOE_WARP;
+      const last = S.tell.length - 1;
+      if (t >= S.tell[last] + S.fall[last] + S.swipe) return at('special', f.attack.index - 2, 2);
+      let row = 0;
+      for (let i = 0; i < S.tell.length; i++) {
+        const crash = S.tell[i] + S.fall[i];
+        if (t >= crash && t < crash + S.swipe) row = 1;
+      }
+      return at('special', f.attack.index - 2, row);
+    }
+    if (f.attack.skill.fx === 'orimoe-weft') {
+      const t = f.attack.t;
+      return at('special', f.attack.index - 2, t < ORIMOE_WEFT.run ? 0 : t < ORIMOE_WEFT.run + .38 ? 1 : 2);
+    }
+    if (f.attack.skill.fx === 'orimoe-reel') {
+      const a = f.attack, mode = a.mode ?? REEL.fly;
+      return at('special', a.index - 2, a.t < a.skill.start ? 0 : mode === REEL.fly ? 1 : 2);
+    }
+    if (f.attack.skill.fx === 'orimoe-weave') {
+      const t = f.attack.t, S = ORIMOE_WEAVE;
+      return at('special', f.attack.index - 2, t < S.stop ? 0 : t < S.rip + .1 ? 1 : 2);
     }
     // 阳角光环 / 变好吃的咒语: the default three phases. 逃跑的吉他手: running off; the rush back; the sheepish laugh
     // (held through the wait and after). 撑住舞台的即兴: the guitar held in the spotlight; the solo; the arm up at the burst.

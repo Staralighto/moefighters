@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { ROSTER } from '../src/data/characters.ts';
+import { stripTerms } from '../src/data/glossary.ts';
 import { SHORT_NAMES } from '../src/data/shortNames.ts';
 import { STAGES } from '../src/data/stages.ts';
 import { BANDS } from '../src/data/bands.ts';
@@ -346,7 +347,7 @@ function printIssues(id: string, iss: Issue[]) {
 function cardFor(id: string): string {
   const c = ROSTER.find(x => x.id === id)!;
   const band = c.bands?.map(b => BANDS.find(x => x.id === b)?.name ?? b).join(' / ');
-  const sk = (c.skills ?? []).slice(2, 6).map((s: any, i: number) => `  - ${'UIOL'[i]} ${s.name}：${s.brief ?? ''}`).join('\n');
+  const sk = (c.skills ?? []).slice(2, 6).map((s: any, i: number) => `  - ${'UIOL'[i]} ${s.name}：${stripTerms(s.brief ?? '')}`).join('\n');
   return `## ${shortOf(id)}（${c.name}）
 - 说话人写法：${shortOf(id)}
 - 乐队：${band}

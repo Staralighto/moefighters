@@ -8,6 +8,7 @@
   --well: #070912;
   --panel: #121729;
   --panel-2: #1a2037;
+  --term-bg: #242a40;
   --line: #29324f;
   --text: #eef0fa;
   --text-strong: #fff;
@@ -823,7 +824,24 @@ body.no-seal-strip .character[data-seal] .seal-strip { display: none; }
 #skills .skill:hover { background: var(--panel); border-left-color: var(--primary-ink); transform: translateX(2px); }
 .skill kbd { min-width: 23px; height: 23px; display: grid; place-items: center; padding: 0; color: var(--p1-ink); font-size: 12px; }
 .skill b { display: block; font-size: 14px; }
-.skill p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.skill p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.52; }
+/* 关键术语（data/glossary.ts）：中性灰底 + 分类亮色文字 + 下划线；不跨行折断，悬停或点击弹 .term-tip。 */
+.term { display: inline; white-space: nowrap; padding: 0 3px; margin: 0 1px; border-radius: 3px; background: var(--term-bg); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1.5px; }
+.term[data-term] { cursor: help; }
+.term[data-cat="guard"] { color: var(--p1-ink); }
+.term[data-cat="control"] { color: var(--cyan-ink); }
+.term[data-cat="status"] { color: var(--danger-ink); }
+.term[data-cat="trait"] { color: var(--p2-ink); }
+.term-tip { position: fixed; z-index: 260; width: max-content; min-width: min(196px, calc(100% - 20px)); max-width: min(280px, calc(100% - 20px)); padding: 8px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 26px var(--shade); color: var(--text); font-size: 12px; line-height: 1.48; pointer-events: none; }
+.term-tip[hidden] { display: none; }
+.term-tip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.term-tip-name { font-size: 13px; line-height: 1.25; white-space: nowrap; flex-shrink: 0; }
+.term-tip-cat { color: var(--muted); font-size: 11px; line-height: 1.25; white-space: nowrap; flex-shrink: 0; }
+.term-tip-body { margin: 0; color: var(--text); }
+.term-tip[data-cat="guard"] .term-tip-name { color: var(--p1-ink); }
+.term-tip[data-cat="control"] .term-tip-name { color: var(--cyan-ink); }
+.term-tip[data-cat="status"] .term-tip-name { color: var(--danger-ink); }
+.term-tip[data-cat="trait"] .term-tip-name { color: var(--p2-ink); }
 /* Select screen pins tier 3 (nums + detail); the brief line only exists for the battle table. */
 #skills .skill .brief { display: none; }
 .skill.super { border-left-color: var(--p1-ink); }
@@ -1305,9 +1323,23 @@ dialog[open]::backdrop { animation: backdrop-fade .14s ease-out; }
 .help-body details:first-of-type { margin-top: 16px; }
 .help-body summary { cursor: pointer; font-weight: 700; padding: 6px 4px; border-radius: 6px; transition: color .15s ease, background-color .15s ease; user-select: none; }
 .help-body summary:hover { color: var(--primary-ink); background: rgb(220 42 102 / 8%); }
-.help-body details[open] ul { animation: help-expand .18s ease-out; }
+.help-body details[open] ul, .help-body details[open] .gl-groups { animation: help-expand .18s ease-out; }
 @keyframes help-expand { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 .help-body details ul { margin-top: 8px; }
+/* 帮助面板术语表：四分组卡片 + 词条/释义两列对齐，便于扫读。 */
+.gl-groups { display: grid; gap: 10px; margin-top: 10px; }
+.gl-group { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 6px; }
+.gl-head { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.gl-group[data-cat="guard"] .gl-head { color: var(--p1-ink); }
+.gl-group[data-cat="control"] .gl-head { color: var(--cyan-ink); }
+.gl-group[data-cat="status"] .gl-head { color: var(--danger-ink); }
+.gl-group[data-cat="trait"] .gl-head { color: var(--p2-ink); }
+.gl-list { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); margin: 0; font-size: 13px; line-height: 1.5; align-items: baseline; }
+.gl-list dt, .gl-list dd { padding: 5px 0; }
+.gl-list dt:not(:first-of-type), .gl-list dd:not(:first-of-type) { border-top: 1px solid var(--line); }
+.gl-list dt { padding-right: 10px; }
+.gl-list dt .term { margin: 0; }
+.gl-list dd { margin: 0; color: var(--muted); }
 
 /* touch */
 .touch-only { display: none; }
@@ -1842,7 +1874,7 @@ dialog { border-radius: 18px; }
   .stage-card img, .stage-random-art { height: 74px; }
 
   #skills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #skills .skill p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: calc(1.45em * 3); }
+  #skills .skill p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: calc(1.52em * 3); }
   .flavor, .passive, #round-rules { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .movelist .sectionline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #selection > footer { display: none; }
@@ -3544,6 +3576,9 @@ html.hub-covered .page-deco * { animation-play-state: paused; }
   :where(html.ph-land) #help-dialog .help-body > :first-child { margin-top: 0; }
   :where(html.ph-land) #help-dialog .dialog-head h2 { font-size: 18px; }
   :where(html.ph-land) #help-dialog .help-body ul { font-size: 13px; }
+  :where(html.ph-land) #help-dialog .gl-details { column-span: all; }
+  :where(html.ph-land) #help-dialog .gl-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  :where(html.ph-land) #help-dialog .gl-list { font-size: 12.5px; grid-template-columns: 5.2em minmax(0, 1fr); }
 
 
 /* ---- 两种手机版式共用：图标工具钮、详情栏按钮并排、出纸小票改成盖在最上面的浮层。 ---- */

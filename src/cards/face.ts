@@ -438,7 +438,7 @@ function barcode(seed: string): string {
 }
 
 function sideOf(d: CardDef, c?: CharacterData): string {
-  if (d.genericId || !c) return `ZHIMENG · ${d.enWord ?? 'CARD'}`;
+  if (d.genericId || !c) return `ORIMOE · ${d.enWord ?? 'CARD'}`;
   const band = BANDS.find(b => b.id === c.bands?.[0])?.name.toUpperCase() ?? 'SOLO';
   return `${band} · ${d.slot === 5 ? 'SP' : '0' + (d.slot + 1)}/06`;
 }

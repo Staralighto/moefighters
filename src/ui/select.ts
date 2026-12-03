@@ -1,6 +1,7 @@
 import { reducedMotion } from './motion.ts';
 import { applyImageUrl, assignFirst, loadImage, stageThumbSrc } from '../assets/loader.ts';
 import { shortName } from '../data/shortNames.ts';
+import { renderTerms } from '../data/glossary.ts';
 import { stampOf } from './stamps.ts';
 import type { CharacterData, StageData } from '../data/types.ts';
 import { BAND_BY_ID, groupOf, type BandId } from '../data/bands.ts';
@@ -175,6 +176,8 @@ interface SlotView {
   slot: number; name: string; tag: string; portrait: string; facing: 1 | -1;
 }
 
+const esc = (s: string): string => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
 /** Movelist card: the key chip, the name, and all three text tiers.
  *  Which tiers show is CSS: the select screen pins tier 3, the battle table picks via data-tier.
  *  Both the brief and the detail carry the full mechanic set; only the numbers differ. */
@@ -186,8 +189,8 @@ export function skillHTML(c: CharacterData, pad = 0, touch = isTouch(), form = '
     const cost = s.super ? ' · ' + (s.cost ?? 100) + ' 气' : s.cd ? ' · ' + s.cd + 's 冷却' : '';
     // The ultimate's 必杀 tag rides in <small>, which the battle table already hides.
     // 一人二役: on the select screen each card also names its form, in the same chip.
-    const tag = (form ? `<small class="ult-tag">${form}</small>` : '') + (s.super ? '<small class="ult-tag">必杀</small>' : '');
-    return `<div class="skill ${s.super ? 'super' : ''}"><kbd>${keys[i]}</kbd><div><b>${s.name}${tag}</b><p class="brief">${swap(s.brief)}</p><p class="nums"><span>${dmg}</span>${cost ? ` · <span>${cost.slice(3)}</span>` : ''}</p><p class="detail">${swap(s.detail)}</p></div>${s.super ? '<span class="charge" aria-hidden="true"><i></i></span>' : ''}</div>`;
+    const tag = (form ? `<small class="ult-tag">${esc(form)}</small>` : '') + (s.super ? '<small class="ult-tag">必杀</small>' : '');
+    return `<div class="skill ${s.super ? 'super' : ''}"><kbd>${keys[i]}</kbd><div><b>${esc(s.name)}${tag}</b><p class="brief">${renderTerms(s.brief, swap)}</p><p class="nums"><span>${dmg}</span>${cost ? ` · <span>${cost.slice(3)}</span>` : ''}</p><p class="detail">${renderTerms(s.detail, swap)}</p></div>${s.super ? '<span class="charge" aria-hidden="true"><i></i></span>' : ''}</div>`;
   }).join('');
 }
 
@@ -1111,8 +1114,9 @@ export class SelectScreen {
     const scheme = net ? 0 : this.scheme(this.side);
     $('skill-owner').textContent = (net ? '你' : this.slotMark(this.side)) + ' · ' + c.name + (scheme ? ' · 小键盘' : '');
     $('flavor').textContent = c.title + ' · ' + c.quote;
-    $('passive').textContent = c.passive[0] + '：' + c.passive[1];
     const touch = isTouch();
+    const swapPas = (t: string): string => touch ? t.replaceAll('J / K', '轻 / 重') : scheme ? t.replaceAll('J / K', '1 / 2') : t;
+    $('passive').innerHTML = `${esc(c.passive[0])}：${renderTerms(c.passive[1], swapPas)}`;
     const key = `${c.id}|${scheme}|${touch}`;
     if (key !== this.skillKey) {
       this.skillKey = key;

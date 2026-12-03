@@ -438,6 +438,8 @@ export interface CharacterData {
   /** 绷住了 (八潮瑠唯): she does not crack. Statuses of these kinds never land on her, and 脆弱 from a move marked
    *  `laugh` lasts `laughFrail` as long. Declared per character so the kernel needs no id branch. */
   unfazed?: { status: StatusKind[]; laughFrail: number };
+  /** 造物主 (织萌): multiplier on the knockback she takes from a clean hit. Unset: 1. */
+  knockTaken?: number;
   /** 狂化 (夢はパワー！): how this character's frenzy behaves. Soyo stays on the arcade defaults
    *  (rate 1.55, J/K cooldowns ×.6, the jab-chain auto-heavy) by leaving this unset. */
   frenzy?: {

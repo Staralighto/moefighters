@@ -50,6 +50,7 @@ import { bindHub, closeHub, hubOpen, hubSignal, openHub, registerHubPage, setNav
 import { minigamesPage } from './ui/minigames.ts';
 import { bindLayerBack, registerLayer } from './ui/layerBack.ts';
 import { bindPeeks } from './ui/peek.ts';
+import { bindTermTips } from './ui/termTip.ts';
 import { bindLobby, selectOnScreen } from './ui/lobby.ts';
 import { bindBackdropClose, bindFeel, bindScrollLock, bindPress, cue, fadeMore, bindSheetDrag, lobbyMode, lobbyPrefValue, setLobbyPref, setUiCue, type LobbyPref } from './ui/mobile.ts';
 import { bindArtFocus } from './ui/artFocus.ts';
@@ -1555,6 +1556,7 @@ bindFeel();
 bindPress();
 bindLayerBack();
 bindPeeks();
+bindTermTips();
 /* 「直接排开 / 按乐队分组」两处（印章册、设置名册）横屏换成视图图标：平铺网格 / 分组网格。图标运行时插入，文字照留（桌面显示、读屏名），横屏只看图标。 */
 {
   const VIEW_ICONS: Record<string, string> = {

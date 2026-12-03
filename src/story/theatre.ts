@@ -171,15 +171,15 @@ const heightOf = (id: string): number => {
   const v = ROSTER_BY_ID.get(id)?.view;
   return v && v.kind === 'sprite' ? v.height : 180;
 };
-const colorOf = (id: string | null, who: string | null): string => id ? ROSTER_BY_ID.get(id)?.color ?? '#97a1c3' : who === '薇欧拉' ? VIOLA : who === ZHIMENG ? ZHIMENG_COLOR : '#97a1c3';
+const colorOf = (id: string | null, who: string | null): string => id ? ROSTER_BY_ID.get(id)?.color ?? '#97a1c3' : who === '薇欧拉' ? VIOLA : who === ORIMOE ? ORIMOE_COLOR : '#97a1c3';
 
 /* ---- 织萌：结局前只以「星空剪影」出现 ----
-   完整的织萌留到结局。游戏里只放她的剪影蒙版（public/story/zhimeng-silhouette.webp，只有轮廓的 alpha，
+   完整的织萌留到结局。游戏里只放她的剪影蒙版（public/story/orimoe-silhouette.webp，只有轮廓的 alpha，
    没有任何颜色和细节），在这里填成深紫黑、描一圈淡粉白的光、里面闪着星点，半透明地飘在舞台中后方。
    她第一次开口时由星点汇聚成形，暗场时跟着暗下去。 */
-const ZHIMENG = '织萌';
-const ZHIMENG_COLOR = '#ffc8e6';
-const GHOST_SRC = '/story/zhimeng-silhouette.webp';
+const ORIMOE = '织萌';
+const ORIMOE_COLOR = '#ffc8e6';
+const GHOST_SRC = '/story/orimoe-silhouette.webp';
 const GHOST_H = 430;
 let ghostMask: HTMLImageElement | null = null;
 let ghostBody: HTMLCanvasElement | null = null;
@@ -221,7 +221,7 @@ function drawGhost(): void {
   const x = cx - bw / 2, y = cy - bh / 2;
   // 信号不稳：偶尔闪一下。别人说话时退后一点。
   const flicker = reducedMotion() ? 1 : Math.sin(clock * 13) * Math.sin(clock * 3.7) > .82 ? .6 : 1;
-  const listening = line && line.who !== ZHIMENG ? .78 : 1;
+  const listening = line && line.who !== ORIMOE ? .78 : 1;
   const a = ease(ghost) * flicker * listening;
   // 星点在本体里闪：先把本体铺到临时画布，再只在轮廓内画星。
   const t = ghostTmp.getContext('2d')!;
@@ -301,7 +301,7 @@ async function prepare(s: Script, cmds: Cmd[]): Promise<void> {
     get(avatars, id, `/avatars/${id}.png`);
   }
   for (const id of port) { const p = portraitOf(id); if (p) get(portraits, id, p.src); }
-  if (cmds.some(c => c.k === 'line' && c.who === ZHIMENG) && !ghostMask) {
+  if (cmds.some(c => c.k === 'line' && c.who === ORIMOE) && !ghostMask) {
     jobs.push(loadImage(GHOST_SRC).then(im => { ghostMask = im; try { bakeGhost(im); } catch (e) { console.warn('织萌剪影烘焙失败', e); } }, () => {}));
   }
   for (const c of cmds) if (c.k === 'prop') { const src = propSrc(c.name); if (src) jobs.push(loadImage(src).then(im => setPropImage(c.name, im), () => {})); }
@@ -524,7 +524,7 @@ async function say(c: Extract<Cmd, { k: 'line' }>): Promise<void> {
     lastSpeaker = a.name;
   }
   // 织萌第一次开口：星点汇聚成形。
-  if (c.who === ZHIMENG && !c.tag && ghostTo === 0) {
+  if (c.who === ORIMOE && !c.tag && ghostTo === 0) {
     ghostTo = 1;
     if (skipping) ghost = 1;
     else { sfx('sparkle'); flash = Math.max(flash, .35); }

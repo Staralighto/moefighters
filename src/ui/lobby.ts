@@ -14,6 +14,7 @@ import { owns } from '../save/inventory.ts';
 import { closeHub, hubOpen, openHub, registerHubPage, setPrepMeta, type HubId, type HubPage } from './hub.ts';
 import { lobbyMode, onPhoneLayout, phoneLayout } from './mobile.ts';
 import { shortName } from '../data/shortNames.ts';
+import { renderTerms } from '../data/glossary.ts';
 /** 大厅这边只关心「有没有大厅」：大厅模式下算 land；关了大厅模式的横屏手机不算横屏（没有大厅、选人页整页滚动）。 */
 const layoutNow = () => lobbyMode() ? 'land' : phoneLayout() === 'land' ? null : phoneLayout();
 import { settleAppHeight } from './appHeight.ts';
@@ -173,7 +174,7 @@ function paintWho(info: ReturnType<SelectScreen['lobbyInfo']>): void {
   who.querySelector('b')!.textContent = c.name;
   who.querySelector('.pw-title')!.textContent = c.title;
   who.querySelector('q')!.textContent = c.quote.replace(/^「|」$/g, '');
-  who.querySelector('.pw-pas')!.innerHTML = `<em>被动 · ${esc(c.passive[0])}</em>${esc(c.passive[1])}`;
+  who.querySelector('.pw-pas')!.innerHTML = `<em>被动 · ${esc(c.passive[0])}</em>${renderTerms(c.passive[1], t => t.replaceAll('J / K', '轻 / 重'))}`;
   /* 右半边（2P / 对面一队）的头像描 2P 绿，左半边描 1P 黄。 */
   const at = info.sides.findIndex(x => x.slot === info.side);
   who.classList.toggle('right', at >= 0 && at >= info.sides.length / 2);

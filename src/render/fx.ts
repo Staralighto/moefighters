@@ -22,6 +22,7 @@ import { drawTsugumiFx, drawTsugumiShot } from './tsugumiFx.ts';
 import { drawNijikaFx, drawNijikaShot } from './nijikaFx.ts';
 import { drawKitaFx, drawKitaShot } from './kitaFx.ts';
 import { drawShioriFx, drawShioriShot } from './shioriFx.ts';
+import { drawOrimoeFx } from './orimoeFx.ts';
 import { drawRyoFx } from './ryoFx.ts';
 import { drawNinaFx, drawNinaShot } from './ninaFx.ts';
 import { drawMomokaFx, drawMomokaShot } from './momokaFx.ts';
@@ -1050,6 +1051,8 @@ export function drawEffect(ctx: CanvasRenderingContext2D, e: Effect, images?: Im
   if (drawKitaFx(ctx, e, liteFx, images)) return;
   // 香农栞 too.
   if (drawShioriFx(ctx, e, liteFx, images)) return;
+  // 织萌 too.
+  if (drawOrimoeFx(ctx, e, liteFx, images)) return;
   if (drawRyoFx(ctx, e, liteFx)) return;
   if (drawNinaFx(ctx, e, liteFx, images)) return;
   if (drawMomokaFx(ctx, e, liteFx, images)) return;

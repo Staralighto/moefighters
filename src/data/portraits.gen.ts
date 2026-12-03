@@ -380,5 +380,10 @@ export const PORTRAITS: Record<string, { v: string; h: string; face: readonly [n
     "v": "v1",
     "h": "feda1d45",
     "face": [0.509, 0.15]
+  },
+  "orimoe": {
+    "v": "v1",
+    "h": "77238138",
+    "face": [0.558, 0.151]
   }
 };

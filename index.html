@@ -521,19 +521,75 @@
       <li>格挡时在攻击打到身上的一瞬间按攻击键是完美格挡：不掉防御、削对方的气、近战的对手会踉跄；挡下飞行道具还会回敬一发蓝色光球。按早了会有一小段时间只能普通格挡</li>
       <li>切换窗口会自动暂停</li>
     </ul>
-    <details>
+    <details class="gl-details">
       <summary>术语</summary>
-      <ul>
-        <li><b>霸体</b>：持续期间普通攻击不打断行动；抓投与必杀照常打断。<b>真霸体</b>更强，必杀也打不断，只有抓投和定身、禁足照常生效</li>
-        <li><b>抓投</b>：近身抓住对方摔出，无视格挡 · <b>对空</b>：打得到跳在空中的对手，升龙这一类比普通招够得更高</li>
-        <li><b>击退</b>：命中把对手推开 · <b>震开</b>：以自身为中心的范围击退 · <b>击飞</b>：大力击退并打飞离地</li>
-        <li><b>挑空</b>：命中把对手打浮空 · <b>浮空</b>：离地悬空、可被追打的状态 · <b>上托</b>：空中命中把浮空对手再向上顶</li>
-        <li><b>击倒</b>：命中把对手打倒地 · <b>定身</b>：对手钉在原地无法行动 · <b>无敌</b>：不被命中、不受伤</li>
-        <li><b>脆弱</b>：持续期间受到的伤害增加 · <b>驱邪</b>：一段时间内不能格挡、不能后撤 · <b>禁足</b>：定身的最强档，行动、格挡、后撤、跳跃全部锁死</li>
-        <li><b>烧焦</b>：持续掉血，格挡挡不住 · <b>冻僵</b>：移动、跳跃、出招都变慢 · <b>冻住</b>：冰冻造成的禁足 · <b>混乱</b>：左右方向颠倒 · <b>跟班</b>：失去控制，自动跟在对方身后 · <b>沉默</b>：放不出 U / I / O / L，普通攻击和解控照常 · <b>异常延长</b>：身上已有异常的剩余时间被拉长</li>
-        <li><b>解控</b>：被控住时，带解控标记的招式可立即脱身；脱身瞬间短暂无敌并震开周围对手</li>
-        <li><b>突进</b>：快速向前位移并带攻击判定 · <b>追踪</b>：弹道自动朝对手修正 · <b>折返</b>：弹道到尽头往回飞一次 · <b>连打</b>：多段判定</li>
-      </ul>
+      <div class="gl-groups">
+        <section class="gl-group" data-cat="guard">
+          <h4 class="gl-head">护体 / 形态</h4>
+          <dl class="gl-list">
+            <dt><span class="term" data-cat="guard">霸体</span></dt><dd>持续期间普攻与常规技能不打断行动；抓投与必杀照常打断</dd>
+            <dt><span class="term" data-cat="guard">真霸体</span></dt><dd>必杀亦无法打断，仅抓投与定身、禁足照常生效</dd>
+            <dt><span class="term" data-cat="guard">无敌</span></dt><dd>持续期间不被命中、不受伤害</dd>
+            <dt><span class="term" data-cat="guard">解控</span></dt><dd>处于受击、倒地、定身或禁足中仍可施放，立即脱身并短暂无敌、震开周围目标</dd>
+            <dt><span class="term" data-cat="guard">隐身</span></dt><dd>半透明状态：敌方普攻 20% 落空、飞弹 90% 落空；抓投、必杀与定身技必中</dd>
+            <dt><span class="term" data-cat="guard">记账</span></dt><dd>持续期间不受伤害与硬直，结束时一次性结算期间累计伤害的 80%（抓投与控技照常）</dd>
+            <dt><span class="term" data-cat="guard">不死</span></dt><dd>持续期间生命最低保留 1 点</dd>
+            <dt><span class="term" data-cat="guard">反击</span></dt><dd>架势期间受近战攻击免伤并还击；飞弹、抓投与必杀照常命中（另有说明除外）</dd>
+            <dt><span class="term" data-cat="guard">反伤</span></dt><dd>受击时按比例向攻击者返还伤害</dd>
+            <dt><span class="term" data-cat="guard">狂化</span></dt><dd>进入强化形态，普攻或技能获得显著增强</dd>
+            <dt><span class="term" data-cat="guard">领域</span></dt><dd>切换舞台幕景，作为最新领域持续提供光环效果</dd>
+          </dl>
+        </section>
+        <section class="gl-group" data-cat="control">
+          <h4 class="gl-head">控制 / 破防</h4>
+          <dl class="gl-list">
+            <dt><span class="term" data-cat="control">抓投</span></dt><dd>近身抓取目标并摔出，默认无视格挡</dd>
+            <dt><span class="term" data-cat="control">不可格挡</span></dt><dd>无法通过格挡防御该命中</dd>
+            <dt><span class="term" data-cat="control">破防</span></dt><dd>该段对格挡目标造成巨额削防，可直接击穿防御槽</dd>
+            <dt><span class="term" data-cat="control">定身</span></dt><dd>将目标固定在原地无法行动；除另有说明外，再受击 2 次提前解除</dd>
+            <dt><span class="term" data-cat="control">禁足</span></dt><dd>最高级控制：移动、出招、格挡、后撤与跳跃全部锁死</dd>
+            <dt><span class="term" data-cat="control">击退</span></dt><dd>命中后向后推开目标</dd>
+            <dt><span class="term" data-cat="control">震开</span></dt><dd>以自身为中心向四周推开目标</dd>
+            <dt><span class="term" data-cat="control">击飞</span></dt><dd>强力击退并将目标打飞离地</dd>
+            <dt><span class="term" data-cat="control">挑空</span></dt><dd>命中后将目标挑入浮空，可跳跃追打连段</dd>
+            <dt><span class="term" data-cat="control">浮空</span></dt><dd>离地滞空状态，可被空中攻击追打</dd>
+            <dt><span class="term" data-cat="control">上托</span></dt><dd>空中命中时将浮空目标再度托高，维持连段</dd>
+            <dt><span class="term" data-cat="control">击倒</span></dt><dd>命中后使目标倒地</dd>
+            <dt><span class="term" data-cat="control">对空</span></dt><dd>纵向判定高，可截击空中目标（亦命中地面）</dd>
+            <dt><span class="term" data-cat="control">硬直</span></dt><dd>造成显著僵直，便于衔接追击或留出破绽</dd>
+          </dl>
+        </section>
+        <section class="gl-group" data-cat="status">
+          <h4 class="gl-head">异常 / 减益</h4>
+          <dl class="gl-list">
+            <dt><span class="term" data-cat="status">烧焦</span></dt><dd>异常状态：周期性造成无视格挡的持续伤害</dd>
+            <dt><span class="term" data-cat="status">冻僵</span></dt><dd>异常状态：移动、跳跃与出招速度均降低</dd>
+            <dt><span class="term" data-cat="status">冻住</span></dt><dd>异常状态：冰冻触发的禁足，完全无法行动</dd>
+            <dt><span class="term" data-cat="status">混乱</span></dt><dd>异常状态：左右移动方向颠倒，跳跃、格挡与出招不受影响</dd>
+            <dt><span class="term" data-cat="status">跟班</span></dt><dd>异常状态：目标失控并自动跟随施法者移动，倒地提前解除</dd>
+            <dt><span class="term" data-cat="status">沉默</span></dt><dd>异常状态：无法施放 U / I / O / L，普攻与解控照常</dd>
+            <dt><span class="term" data-cat="status">减速</span></dt><dd>降低移动速度，部分招式同时降低跳跃高度或 J / K 攻速</dd>
+            <dt><span class="term" data-cat="status">脆弱</span></dt><dd>持续期间受到的所有伤害提高</dd>
+            <dt><span class="term" data-cat="status">虚弱</span></dt><dd>持续期间造成的所有伤害降低</dd>
+            <dt><span class="term" data-cat="status">驱邪</span></dt><dd>持续期间无法格挡、无法后撤</dd>
+            <dt><span class="term" data-cat="status">异常延长</span></dt><dd>按比例延长目标当前所有异常状态的剩余时间</dd>
+          </dl>
+        </section>
+        <section class="gl-group" data-cat="trait">
+          <h4 class="gl-head">特性 / 代价</h4>
+          <dl class="gl-list">
+            <dt><span class="term" data-cat="trait">突进</span></dt><dd>快速向前位移并附带攻击判定</dd>
+            <dt><span class="term" data-cat="trait">追踪</span></dt><dd>弹道自动朝目标修正轨迹</dd>
+            <dt><span class="term" data-cat="trait">折返</span></dt><dd>弹道或位移抵达尽头后原路返回</dd>
+            <dt><span class="term" data-cat="trait">穿透</span></dt><dd>命中目标后不消失，可继续穿过并作用于后方</dd>
+            <dt><span class="term" data-cat="trait">脱手</span></dt><dd>施放后招式独立结算，自身可自由行动</dd>
+            <dt><span class="term" data-cat="trait">仅限地面</span></dt><dd>仅命中地面目标，跳跃可躲避</dd>
+            <dt><span class="term" data-cat="trait">不可跳跃</span></dt><dd>纵向或全屏覆盖，跳跃无法躲避</dd>
+            <dt><span class="term" data-cat="trait">禁止回气</span></dt><dd>持续期间无法获取气</dd>
+            <dt><span class="term" data-cat="trait">蓄力</span></dt><dd>长按按键延长准备以强化效果或延迟结算</dd>
+          </dl>
+        </section>
+      </div>
     </details>
     <details>
       <summary>连招与攻防</summary>

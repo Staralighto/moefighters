@@ -27,7 +27,7 @@ import { backingScale, portraitBodyScale, superZoom, teamGlowOn } from '../src/r
 import { musouVisibility } from '../src/render/musouCam.ts';
 import { previewFighter, gainEnergy, skillsOf, type Fighter } from '../src/game/fighter.ts';
 import { addMod, atkMul, clearMod, incomingMul, jumpMul, moveSign, speedMul } from '../src/game/mods.ts';
-import { DEFAULT_MARK, hasStatus, isRecruit, statusCount, statusMask } from '../src/game/status.ts';
+import { DEFAULT_MARK, hasStatus, isRecruit, layStatus, statusCount, statusMask } from '../src/game/status.ts';
 import { STATUS_MARKS, drawStatusAuras, drawStatusEffect } from '../src/render/statusMarks.ts';
 import { drawShizukuFx, drawShizukuShot } from '../src/render/shizukuFx.ts';
 import { drawSaayaFx, drawSaayaShot } from '../src/render/saayaFx.ts';
@@ -42,6 +42,9 @@ import { drawNijikaFx, drawNijikaShot, drawNijikaRollBack } from '../src/render/
 import { attackStance } from '../src/game/nijika.ts';
 import { drawKitaFx, drawKitaShot } from '../src/render/kitaFx.ts';
 import { auraShioriSeal, drawShioriFx, drawShioriShot, SHIORI_HOVER_LIFT } from '../src/render/shioriFx.ts';
+import { drawOrimoeFx, drawOrimoeStop, ORIMOE_HOVER_LIFT } from '../src/render/orimoeFx.ts';
+import { weaveTotal } from '../src/game/orimoe.ts';
+import { ORIMOE_WARP, ORIMOE_WEAVE } from '../src/render/clips.ts';
 import { hoverLift, stepHover } from '../src/render/hover.ts';
 import { auraRyoIou, auraRyoSick, drawRyoFx } from '../src/render/ryoFx.ts';
 import { drawNinaFx, drawNinaShot } from '../src/render/ninaFx.ts';
@@ -88,6 +91,7 @@ import { TOUCH_LAYOUT } from '../src/ui/touchLayout.data.ts';
 import { cameraTarget, CAM_MIN_RATIO } from '../src/ui/battleCamera.ts';
 import { DEFAULT_ULT_ICON, ultIcon } from '../src/ui/touchIcons.ts';
 import { assignSlotWho, guideIndex, parseRosterThumb, skillHTML, stageCover } from '../src/ui/select.ts';
+import { GLOSSARY, GLOSSARY_BY_NAME, extractTerms, renderTerms, stripTerms } from '../src/data/glossary.ts';
 import { BLOCKED_CODE_HASHES, CODE_SALT, CODENAME_ADJS, CODENAME_CHARS, READY_SECONDS, formatCodename, hashCodeNum, isBlockedCodeNum, rollCodeNum, validCodenameText } from '../src/ui/online.ts';
 import { placePick } from '../src/ui/settings.ts';
 import { DARK_ISLAND, MIN_CONTRAST, PAPER, auditCss, contrast, deriveScheme, parseColor, readTokens, themeCss } from '../src/theme/palette.ts';
@@ -2589,7 +2593,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.ok(v1.attack && clipFor(v1).row === 2, '傲娇音波 settles on the recover cell in the tail');
 
   const boxGame = newGame(arisa, at('test-heavy')); const [k1, k2] = boxGame.fighters; dummy(boxGame);
-  k1.energy = 100;
+  k1.energy = k1.energyMax;
   boxGame.keyDown('KeyL');
   run(boxGame, .6);
   assert.ok(k1.king && k1.box > 0 && k1.poise > 0, '纸箱 form is up with poise');
@@ -2627,20 +2631,51 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   assert.ok(touch.includes('轻 / 重') && !touch.includes('J / K'), 'combo hint follows the pad labels');
   assert.ok(
     first.includes('class="brief"') && first.includes('class="nums"') && first.includes('class="detail"')
-    && !first.includes('undefined'), 'movelist carries the brief / nums / detail tiers with no missing field',
+    && first.includes('class="term"') && !first.includes('{') && !first.includes('}')
+    && !first.includes('undefined'), 'movelist carries the brief / nums / detail tiers and renders term chips with no raw braces',
   );
-  // 技能文案: the battle table opens on tier 2 and the two tiers never
-  // show at once, so a brief has to stand alone. These are the rules the copy pass has to keep.
-  for (const s of [...ROSTER.flatMap(c => [...c.skills, ...(c.forms?.alt.skills ?? [])]), ...AIR_SKILLS]) {
+  // 术语渲染：已登记术语生成分类词条芯片（不带 title 防原生提示重叠），未知标记与 HTML 尖括号一律安全转义。
+  const renderedTerm = renderTerms('{真霸体}与<img src=x>与{未知词}');
+  assert.ok(renderedTerm.includes('class="term" data-cat="guard" data-term="真霸体"'), 'registered glossary term renders as a categorized chip');
+  assert.ok(!renderedTerm.includes('title='), 'term chips omit native title attribute so browser alt-text never overlaps .term-tip');
+  assert.ok(!renderedTerm.includes('<img'), 'renderTerms escapes arbitrary HTML');
+  assert.ok(renderTerms('{未知词}').includes('{未知词}') && !renderTerms('{未知词}').includes('class="term"'), 'unregistered brace token is left plain');
+  // 技能文案 (v3): the battle table opens on tier 2 and the two tiers never show at once, so a brief has to
+  // stand alone. Braces mark glossary terms and are stripped before measuring visible length.
+  const indexHtml = readFileSync('index.html', 'utf8');
+  for (const term of GLOSSARY) {
+    assert.ok(indexHtml.includes(`data-cat="${term.cat}">${term.name}</span>`), `help panel glossary lists ${term.name} (${term.cat})`);
+  }
+  const checkCopyText = (where: string, text: string) => {
+    const plain = stripTerms(text);
+    assert.ok(!plain.includes('{') && !plain.includes('}'), `${where} has balanced term braces: ${text}`);
+    for (const term of extractTerms(text)) {
+      assert.ok(GLOSSARY_BY_NAME.has(term), `${where} uses registered glossary term {${term}}`);
+    }
+    assert.ok(!plain.includes('。'), `${where} avoids period 。: ${text}`);
+    assert.ok(!/[,;:()]/.test(plain), `${where} uses full-width punctuation: ${text}`);
+    // The render layer swaps this exact string for the numpad / touch labels; J/K misses it.
+    assert.ok(!plain.includes('J/K'), `${where} writes J / K with spaces: ${text}`);
+    return plain;
+  };
+  for (const c of ROSTER) {
+    checkCopyText(`${c.name} passive`, c.passive[1]);
+  }
+  const allSkills = [
+    ...ROSTER.flatMap(c => [...c.skills, ...(c.forms?.alt.skills ?? []), ...(c.frenzy?.skills ?? [])]),
+    ...AIR_SKILLS,
+  ];
+  for (const s of allSkills) {
     const where = `${s.name}(${s.key})`;
     assert.ok(s.brief.trim().length > 0 && s.detail.trim().length > 0, `${where} carries both tiers`);
-    assert.ok([...s.brief].length <= 24, `${where} brief stays within 24 chars: ${s.brief}`);
-    assert.equal([...s.brief].filter(ch => ch === '；').length <= 1, true, `${where} brief uses at most one ；: ${s.brief}`);
-    for (const [field, text] of [['brief', s.brief], ['detail', s.detail]] as const) {
-      assert.ok(!/[,;:()]/.test(text), `${where} ${field} uses full-width punctuation: ${text}`);
-      // The render layer swaps this exact string for the numpad / touch labels; J/K misses it.
-      assert.ok(!text.includes('J/K'), `${where} ${field} writes J / K with spaces: ${text}`);
-    }
+    const briefPlain = checkCopyText(`${where} brief`, s.brief);
+    assert.ok([...briefPlain].length <= 24, `${where} brief stays within 24 visible chars (${[...briefPlain].length}): ${briefPlain}`);
+    assert.ok([...briefPlain].filter(ch => ch === '；').length <= 1, `${where} brief uses at most one ；: ${briefPlain}`);
+    assert.ok(!/\d/.test(briefPlain), `${where} brief avoids intensity digits: ${briefPlain}`);
+    const detailPlain = checkCopyText(`${where} detail`, s.detail);
+    assert.ok([...detailPlain].length <= 64, `${where} detail stays concise (${[...detailPlain].length}): ${detailPlain}`);
+    assert.ok([...detailPlain].filter(ch => ch === '；').length <= 2, `${where} detail uses at most two ；: ${detailPlain}`);
+    assert.ok(!/(身前\s*\d{3}|身边\s*\d{3}|\d{3}\s*(内|距离)|击退\s*\d{3}|消耗\s*\d+\s*气|；\s*\d+\s*气$)/.test(detailPlain), `${where} detail omits raw pixel ranges and repeated super cost: ${detailPlain}`);
   }
   const wide = stageCover(828, 199, 30);
   assert.ok(wide.width >= 828 && wide.height >= 199, 'a short wide stage still covers');
@@ -3550,6 +3585,16 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   far.keyUp('KeyU');
   assert.ok(f2.hp < fhp, 'later waves reach past the first radius');
 
+  // O: a normal hit damages her during the wind-up without interrupting the kick.
+  const kick = newGame(rana, at('test-heavy')); const [k1, k2] = kick.fighters; dummy(kick);
+  k2.x = k1.x + 80; k2.facing = -1;
+  kick.keyDown('KeyO'); kick.step(STEP);
+  const kickHp = k1.hp, foeHp = k2.hp;
+  hit(kick, k2, k1, k2.data.skills[0], { hit: new Set() });
+  assert.ok(k1.hp < kickHp, 'the kick takes damage through its armour');
+  run(kick, .4);
+  assert.ok(k2.hp < foeHp, 'the armoured kick still connects after taking a hit');
+
   // I: she vanishes and steps out ahead, through a body, touching nothing
   const blink = newGame(rana, at('test-heavy')); const [b1, b2] = blink.fighters; dummy(blink);
   b2.x = b1.x + 90; b2.facing = -1;
@@ -4043,7 +4088,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   }
   {
     const g = newGame(ritsu, at('test-fast')); const [p1] = g.fighters; dummy(g);
-    p1.energy = 100;
+    p1.energy = p1.energyMax;
     p1.hp = 400;
     g.keyDown('KeyL'); run(g, 1);
     assert.equal(p1.attack, null, 'the feast pose has finished');
@@ -4147,7 +4192,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     p1.cooldowns[0] = 0;
     assert.equal(g.attack(p1, 0), true, 'the staff jab comes out');
     assert.equal(p1.attack!.skill.range, Math.round(98 * 1.65), 'staff reach');
-    assert.equal(p1.attack!.skill.damage, Math.round(26 * 2.1), 'staff damage');
+    assert.equal(p1.attack!.skill.damage, Math.round(26 * 2.4), 'staff damage');
     assert.ok(p1.cooldowns[0] > .4 && p1.cooldowns[0] < .55, `staff light cooldown is doubled, got ${p1.cooldowns[0]}`);
     assert.equal(clipFor(p1).sheet, 'common', 'the king swing stays on the common grid');
     run(g, .12);
@@ -4159,7 +4204,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     assert.equal(g.attack(p1, 0), true, 'the air staff comes out');
     assert.equal(p1.attack!.skill.air, true, 'the air jab is the shared air normal');
     assert.equal(p1.attack!.skill.range, Math.round(100 * 1.65), 'air staff reach');
-    assert.equal(p1.attack!.skill.damage, Math.round(24 * 2.1), 'air staff damage');
+    assert.equal(p1.attack!.skill.damage, Math.round(24 * 2.4), 'air staff damage');
     p1.attack = null;
     p1.y = FLOOR;
     p1.vy = 0;
@@ -5037,7 +5082,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
 }
 
 // yukina: the firebird burns twice per pillar and floats, the rose reflects melee for a window,
-// the summit wave flings the whole stage without damage, and the shout pays on expiry
+// the summit wave damages and flings the whole stage, and the shout pays on expiry
 {
   const yukina = ROSTER.findIndex(c => c.id === 'yukina');
   assert.ok(yukina >= 0, 'yukina is on the roster');
@@ -5071,14 +5116,14 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     assert.equal(p1.rose, 0, 'the petal window expires');
     assert.equal(p1.thorns, 0, 'the thorns lift with the petals');
   }
-  // O: the wave flings everyone to the wall and deals nothing
+  // O: the wave damages and flings a distant opponent to the wall
   {
-    const g = newGame(yukina, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
+    const g = newGame(yukina, at('test-ranged')); const [p1, p2] = g.fighters; dummy(g);
     p2.x = p1.x + 400; p2.facing = -1;
     const hp = p2.hp;
     g.keyDown('KeyO'); run(g, .7);
     assert.ok(p2.x > X_MAX - 40, `the wave flings to the wall, x ${p2.x}`);
-    assert.equal(hp - p2.hp, 0, 'the wave deals no damage');
+    assert.equal(hp - p2.hp, data.skills[4].damage, 'the wave deals its listed damage');
     assert.ok(p2.knocked > 0 || p2.y < FLOOR - 1, 'the fling knocks down');
   }
   // L: the buff boosts the jab, then the backlash bills 10% of max health
@@ -5090,7 +5135,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     assert.ok(p1.noGain > 6, `the seal locks gains for the window, left ${p1.noGain}`);
     const hp2 = p2.hp;
     hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
-    assert.ok(Math.abs(hp2 - p2.hp - 26 * 2.2) < .05, `the shout boosts the jab, dealt ${hp2 - p2.hp}`);
+    assert.ok(Math.abs(hp2 - p2.hp - 26 * 2.5) < .05, `the shout boosts the jab, dealt ${hp2 - p2.hp}`);
     assert.ok(p1.poise > 6, `the shout keeps her armoured, left ${p1.poise}`);
     const hp1 = p1.hp;
     run(g, 8);
@@ -5185,7 +5230,6 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     p2.x = p1.x + 60; p2.facing = -1;
     const hp = p2.hp;
     g.keyDown('KeyJ'); run(g, .3);
-    // boosted jab is round(26 * 1.25) = 33, and the armor dummy takes 95% → 31.35
     assert.ok(hp - p2.hp > 25, `the form boosts the jab, dealt ${hp - p2.hp}`);
     const pf = previewFighter(data, 0);
     pf.frenzy = 8;
@@ -7796,7 +7840,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   // L: the light roots, the run goes through, she is gone a while, then walks back
   {
     const g = newGame(mh, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
-    p1.x = 300; p2.x = 520; p1.facing = 1; p1.energy = 100;
+    p1.x = 300; p2.x = 520; p1.facing = 1; p1.energy = p1.energyMax;
     assert.ok(g.attack(p1, 5), 'the encore comes out');
     run(g, .55);
     assert.ok(p2.root > 0, 'the light pins them');
@@ -7820,7 +7864,7 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   {
     // A body in the air slips the light, and with nobody in the way the run hits nothing.
     const g = newGame(mh, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
-    p1.x = 300; p2.x = 520; p1.facing = 1; p1.energy = 100;
+    p1.x = 300; p2.x = 520; p1.facing = 1; p1.energy = p1.energyMax;
     g.attack(p1, 5);
     for (let i = 0; i < Math.round(.6 / STEP); i++) { p2.y = FLOOR - 120; p2.vy = 0; g.step(STEP); }
     assert.ok(p2.root <= 0, 'a jump slips the light');
@@ -9546,9 +9590,9 @@ for (const order of [[2, 3], [3, 2]]) {
   // L: the warren carries them up, 小欧 and the kick; through a guard once it breaks
   {
     const { g, p1, p2 } = fresh(300, 520);
-    p1.energy = 200;
+    p1.energy = p1.energyMax;
     const hp = p2.hp;
-    assert.ok(g.attack(p1, 5), 'L casts at 130');
+    assert.ok(g.attack(p1, 5), 'the warren casts at full meter');
     let top = 0, dived = false;
     for (let i = 0; i < 600 && p1.attack; i++) {
       g.step(STEP);
@@ -9579,7 +9623,7 @@ for (const order of [[2, 3], [3, 2]]) {
   }
   {
     const { g, p1, p2 } = fresh(300, 520);
-    p1.energy = 200;
+    p1.energy = p1.energyMax;
     const hp = p2.hp;
     g.attack(p1, 5);
     for (let i = 0; i < 600 && p1.attack; i++) {
@@ -9591,7 +9635,7 @@ for (const order of [[2, 3], [3, 2]]) {
   // Kept effects: the crown leaves her when she goes down the hole; a cut-short L or I leaves nothing behind.
   {
     const { g, p1 } = fresh(300, 520);
-    p1.energy = 200;
+    p1.energy = p1.energyMax;
     g.attack(p1, 5);
     let crownWhileUp = false;
     for (let i = 0; i < 600 && p1.attack; i++) {
@@ -9602,7 +9646,7 @@ for (const order of [[2, 3], [3, 2]]) {
   }
   {
     const { g, p1 } = fresh(300, 520);
-    p1.energy = 200;
+    p1.energy = p1.energyMax;
     g.attack(p1, 5);
     run(g, 1.2);
     assert.ok(g.effects.some(e => e.type === 'tae-warren' && e.fighter === p1.id), 'the warren is open mid-move');
@@ -13812,6 +13856,146 @@ for (const order of [[2, 3], [3, 2]]) {
     const f = newGame(sh, at('test-heavy')).fighters[1];
     for (let i = 0; i <= 10; i++) auraShioriSeal(ctx, f, 181, 1.5 - i * .15, i * .1, i % 2 === 0);
     assert.equal(depth, 0, 'the seal look restores the canvas');
+  }
+}
+
+// orimoe: 织萌（隐藏，■■■ / 编织者组；萌趣世界的神）。天灾型: U drops three warp threads on the foe's spot of the
+// moment (霸体, the third knocks down; stepping off the lit thread dodges); I sends the shuttle across the whole floor
+// (only a jump clears it); O throws a thread the whole stage at chest height and reels in whoever it catches (a guard
+// snaps it); L (180 气) stops time for 2 s, sews eight stitches and settles them all at once when the tapestry tears.
+// 造物主: immune to every status, half the knockback.
+{
+  const zm = at('orimoe');
+  const data = ROSTER[zm];
+  assert.ok(data.hidden && data.bands?.[0] === 'weavers', 'she sits with the weavers, hidden');
+  assert.equal(SHORT_NAMES.orimoe, '织萌');
+  assert.equal(data.unfazed?.status.length, 6, '造物主 shrugs off every status');
+  assert.equal(data.knockTaken, .5, '造物主 takes half the knockback');
+  const hv = data.view.kind === 'sprite' ? data.view.hover : undefined;
+  assert.ok(hv && hv.lift === ORIMOE_HOVER_LIFT && hv.aura === 'orimoe-hover', 'she floats');
+  const fresh = (p2x = 560) => {
+    const g = newGame(zm, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
+    p1.x = 300; p2.x = p2x; p1.facing = 1; p2.facing = -1;
+    return { g, p1, p2 };
+  };
+  // 造物主: a status laid on her meets nothing.
+  {
+    const { g, p1, p2 } = fresh();
+    for (const kind of ['confuse', 'silence', 'freeze'] as const) layStatus(g, p2, p1, { kind, time: 2 });
+    assert.ok(!hasStatus(p1, 'confuse') && !hasStatus(p1, 'silence') && !hasStatus(p1, 'freeze'), 'no status sticks');
+  }
+  // U: standing still eats all three; the last knocks down. Walking off the first lit thread dodges it.
+  {
+    const { g, p1, p2 } = fresh(620);
+    const hp = p2.hp;
+    g.attack(p1, 2);
+    let down = false;
+    for (let i = 0; i < 180; i++) { g.step(STEP); if (p2.knocked > 0) down = true; }
+    assert.ok(hp - p2.hp > 40 && hp - p2.hp < 60 && down, 'three warps land: ' + (hp - p2.hp).toFixed(1));
+  }
+  {
+    const { g, p1, p2 } = fresh(620);
+    const hp = p2.hp;
+    g.attack(p1, 2);
+    run(g, ORIMOE_WARP.tell[0] + .05);
+    p2.x = 820;
+    run(g, ORIMOE_WARP.fall[0]);
+    assert.equal(p2.hp, hp, 'off the lit thread, the first warp misses');
+  }
+  // I: a grounded foe anywhere on the floor is swept up; one held in the air over it is not.
+  {
+    const { g, p1, p2 } = fresh(860);
+    const hp = p2.hp;
+    g.attack(p1, 3);
+    let up = false;
+    for (let i = 0; i < 150; i++) { g.step(STEP); if (p2.y < FLOOR - 5) up = true; }
+    assert.ok(hp - p2.hp > 20 && up, 'the weft sweeps them up across the stage: ' + (hp - p2.hp).toFixed(1));
+  }
+  {
+    const { g, p1, p2 } = fresh(860);
+    const hp = p2.hp;
+    g.attack(p1, 3);
+    for (let i = 0; i < 150; i++) { p2.y = FLOOR - 120; p2.vy = 0; g.step(STEP); }
+    assert.equal(p2.hp, hp, 'a jump clears the weft');
+  }
+  // O: caught across the stage and reeled in to her; a guard snaps the thread where it is.
+  {
+    const { g, p1, p2 } = fresh(820);
+    const hp = p2.hp;
+    g.attack(p1, 4);
+    let down = false;
+    let nearest = 999;
+    for (let i = 0; i < 150; i++) { g.step(STEP); nearest = Math.min(nearest, Math.abs(p2.x - p1.x)); if (p2.knocked > 0) down = true; }
+    assert.ok(nearest < 110 && down && hp - p2.hp > 25, 'reeled in and bloomed: ' + nearest.toFixed(0) + ' / ' + (hp - p2.hp).toFixed(1));
+  }
+  {
+    const { g, p1, p2 } = fresh(820);
+    g.attack(p1, 4);
+    for (let i = 0; i < 150; i++) { p2.blocking = true; p2.facing = -1; g.step(STEP); }
+    assert.ok(Math.abs(p2.x - 820) < 40, 'a guard snaps the thread: ' + p2.x.toFixed(0));
+  }
+  // L: time stops for everyone but her (the clock too), then everything settles at once.
+  {
+    const { g, p1, p2 } = fresh(620);
+    p1.energy = p1.energyMax;
+    const hp = p2.hp;
+    assert.equal(g.attack(p1, 5), true, '万象停织 casts');
+    run(g, ORIMOE_WEAVE.stop + .1);
+    assert.equal(g.timeStop, p1.id, 'time stops');
+    const clock = g.time, x = p2.x;
+    run(g, 1.5);
+    assert.equal(g.time, clock, 'the round clock stops with it');
+    assert.equal(p2.x, x, 'the foe is still');
+    assert.equal(p2.hp, hp, 'the stitches only go on the bill');
+    let down = false;
+    for (let i = 0; i < 180; i++) { g.step(STEP); if (p2.knocked > 0) down = true; }
+    assert.equal(g.timeStop, null, 'the tapestry tears');
+    assert.ok(down && Math.abs(hp - p2.hp - weaveTotal(data.skills[5])) < 25, 'the bill settles at once: ' + (hp - p2.hp).toFixed(1));
+  }
+  // Every picture draws and restores the canvas.
+  {
+    let depth = 0;
+    const methods = new Map<string, (...args: unknown[]) => unknown>();
+    const ctx = new Proxy({ globalAlpha: 1, globalCompositeOperation: 'source-over' } as Record<string, unknown>, {
+      get(o, key: string) {
+        if (key in o) return o[key];
+        if (!methods.has(key)) methods.set(key, (...args: unknown[]) => {
+          for (const value of args) if (typeof value === 'number') assert.ok(Number.isFinite(value), `Orimoe ${key} stays finite`);
+          if (key === 'save') depth++;
+          if (key === 'restore') depth--;
+          if (key === 'arc') assert.ok(Number(args[2]) >= 0, 'Orimoe arc radius');
+          if (key === 'ellipse') assert.ok(Number(args[2]) >= 0 && Number(args[3]) >= 0, 'Orimoe ellipse radii');
+          if (key === 'createLinearGradient' || key === 'createRadialGradient') return { addColorStop() {} };
+        });
+        return methods.get(key);
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const seen = new Set<string>();
+    for (const slot of [0, 1, 2, 3, 4, 5]) {
+      const { g, p1, p2 } = fresh(slot <= 1 ? 480 : 700);
+      p1.energy = p1.energyMax;
+      g.attack(p1, slot);
+      for (let i = 0; i < 540; i++) {
+        g.step(STEP);
+        for (const e of g.effects) if (e.type.startsWith('orimoe-')) seen.add(e.type);
+        const a = p1.attack;
+        if (g.timeStop !== null && a) {
+          drawOrimoeStop(ctx, p1, a, p2, () => {}, i % 2 === 0);
+          assert.equal(depth, 0, 'the stopped world restores the canvas');
+        }
+      }
+    }
+    for (const type of ['swing', 'warp-tell', 'warp', 'cast-glow', 'hush', 'weft-tell', 'weft', 'trip', 'reel', 'latch', 'bloom', 'weave-cast', 'rip']) {
+      assert.ok(seen.has('orimoe-' + type), 'her moves spawn orimoe-' + type);
+    }
+    for (const type of ['orimoe-guard', 'orimoe-snap', 'orimoe-hover-land']) seen.add(type);
+    for (const lite of [false, true]) for (const dir of [-1, 1]) for (const type of seen) {
+      for (let i = 0; i <= 24; i++) {
+        const e = { type, x: 450, y: FLOOR, color: '#F7A8C8', max: 1.3, life: 1.3 - i * 1.3 / 24, age: i * .05, radius: type.includes('weft') ? 900 : 110, dir, n: i % 4, hit: i % 2 === 0, heavy: i % 3 === 0, t0: .3, tx: 300 * dir, ty: -20 };
+        assert.ok(drawOrimoeFx(ctx, e, lite), `Orimoe draws ${type}`);
+        assert.equal(depth, 0, 'Orimoe restores the canvas after ' + type);
+      }
+    }
   }
 }
 

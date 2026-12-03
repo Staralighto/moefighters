@@ -37,6 +37,7 @@ const FACE_FIX: Record<string, readonly [number, number]> = {
   momoka: [.477, .204],
   subaru: [.545, .192],
   tomo: [.534, .187],
+  orimoe: [.575, .192],
 };
 
 export function portraitOf(characterId: string): Portrait | null {

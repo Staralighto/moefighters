@@ -36,6 +36,7 @@ import { TSUGUMI_BACK, TSUGUMI_SCREEN_BACK } from './tsugumiFx.ts';
 import { NIJIKA_SCREEN_BACK, drawNijikaRollBack } from './nijikaFx.ts';
 import { KITA_BACK, KITA_SCREEN_BACK, KITA_SCREEN_FRONT } from './kitaFx.ts';
 import { SHIORI_BACK, drawShioriHover } from './shioriFx.ts';
+import { ORIMOE_SCREEN_BACK, ORIMOE_SCREEN_FRONT, drawOrimoeHover, drawOrimoeStop } from './orimoeFx.ts';
 import { hoverFull, hoverGlide, hoverLevel, hoverLift, hoverSpec, hoverTrailX, stepHover } from './hover.ts';
 import { RYO_BACK, RYO_SCREEN_BACK } from './ryoFx.ts';
 import { NINA_BACK, NINA_SCREEN_BACK, drawNinaBack } from './ninaFx.ts';
@@ -91,11 +92,12 @@ const NIGHTMARE_DIM = .42;
 /** 悬浮 looks by view.hover.aura: drawn under the bodies every frame while she floats. */
 const HOVER_AURA: Record<string, (c: CanvasRenderingContext2D, f: Fighter, lift: number, level: number, age: number, lite: boolean) => void> = {
   'shiori-hover': drawShioriHover,
+  'orimoe-hover': drawOrimoeHover,
 };
 const BACK_FX = new Set([...SHIORI_BACK, 'coffin', 'stage-lights', 'spotlight', 'nagi-sea', 'encore-spot', 'family-lineup', 'family-zone', 'family-door', ...SAKIKO_BACK, ...MIZUHO_BACK, ...MIKU_BACK, ...SHIZUKU_BACK, ...CHIERI_BACK, ...YOMOGI_BACK, ...MASKING_BACK, ...TAE_BACK, ...SAAYA_BACK, ...HIMARI_BACK, ...TOMOE_BACK, ...TSUGUMI_BACK, ...KAORU_BACK, ...HAGUMI_BACK, ...TOKO_BACK, ...RUI_BACK, ...NANAMI_BACK, ...CHISATO_BACK, ...MAYA_BACK, ...BOCCHI_BACK, ...LOCK_BACK, ...KANON_BACK, ...AKO_BACK, ...RINKO_BACK, ...RIMI_BACK, ...ANON_BACK, ...UMIRI_BACK, ...NINA_BACK, ...MOMOKA_BACK, ...SUBARU_BACK, ...TOMO_BACK, ...RUPA_BACK, ...TENSORA_BACK, ...MORPHEUS_BACK, ...KITA_BACK, ...RYO_BACK]);
 /** Screen-space layers that ignore the body zoom: behind every body, and in front of them. */
-const SCREEN_BACK = new Set(['encore-stage', 'family-dim', ...SAKIKO_SCREEN_BACK, ...MIZUHO_SCREEN_BACK, ...MIKU_SCREEN_BACK, ...YOMOGI_SCREEN_BACK, ...MASKING_SCREEN_BACK, ...TAE_SCREEN_BACK, ...SAAYA_SCREEN_BACK, ...HIMARI_SCREEN_BACK, ...TOMOE_SCREEN_BACK, ...TSUGUMI_SCREEN_BACK, ...NIJIKA_SCREEN_BACK, ...KITA_SCREEN_BACK, ...RYO_SCREEN_BACK, ...NINA_SCREEN_BACK, ...MOMOKA_SCREEN_BACK, ...TOMO_SCREEN_BACK, ...RUPA_SCREEN_BACK, ...KAORU_SCREEN_BACK, ...HAGUMI_SCREEN_BACK, ...CHISATO_SCREEN_BACK, ...MAYA_SCREEN_BACK, ...BOCCHI_SCREEN_BACK, ...LOCK_SCREEN_BACK, ...KANON_SCREEN_BACK, ...AKO_SCREEN_BACK, ...RINKO_SCREEN_BACK]);
-const SCREEN_FRONT = new Set(['encore-rain', 'encore-crowd', 'encore-call', 'slap-flash', ...CHIERI_SCREEN_FRONT, ...YOMOGI_SCREEN_FRONT, ...HIMARI_SCREEN_FRONT, ...TOMOE_SCREEN_FRONT, ...CHISATO_SCREEN_FRONT, ...MAYA_SCREEN_FRONT, ...AKO_SCREEN_FRONT, ...RINKO_SCREEN_FRONT, ...PAREO_SCREEN_FRONT, ...KITA_SCREEN_FRONT, ...SUBARU_SCREEN_FRONT]);
+const SCREEN_BACK = new Set(['encore-stage', 'family-dim', ...ORIMOE_SCREEN_BACK, ...SAKIKO_SCREEN_BACK, ...MIZUHO_SCREEN_BACK, ...MIKU_SCREEN_BACK, ...YOMOGI_SCREEN_BACK, ...MASKING_SCREEN_BACK, ...TAE_SCREEN_BACK, ...SAAYA_SCREEN_BACK, ...HIMARI_SCREEN_BACK, ...TOMOE_SCREEN_BACK, ...TSUGUMI_SCREEN_BACK, ...NIJIKA_SCREEN_BACK, ...KITA_SCREEN_BACK, ...RYO_SCREEN_BACK, ...NINA_SCREEN_BACK, ...MOMOKA_SCREEN_BACK, ...TOMO_SCREEN_BACK, ...RUPA_SCREEN_BACK, ...KAORU_SCREEN_BACK, ...HAGUMI_SCREEN_BACK, ...CHISATO_SCREEN_BACK, ...MAYA_SCREEN_BACK, ...BOCCHI_SCREEN_BACK, ...LOCK_SCREEN_BACK, ...KANON_SCREEN_BACK, ...AKO_SCREEN_BACK, ...RINKO_SCREEN_BACK]);
+const SCREEN_FRONT = new Set(['encore-rain', 'encore-crowd', 'encore-call', 'slap-flash', ...ORIMOE_SCREEN_FRONT, ...CHIERI_SCREEN_FRONT, ...YOMOGI_SCREEN_FRONT, ...HIMARI_SCREEN_FRONT, ...TOMOE_SCREEN_FRONT, ...CHISATO_SCREEN_FRONT, ...MAYA_SCREEN_FRONT, ...AKO_SCREEN_FRONT, ...RINKO_SCREEN_FRONT, ...PAREO_SCREEN_FRONT, ...KITA_SCREEN_FRONT, ...SUBARU_SCREEN_FRONT]);
 /** 安可是主唱的: the eye line on the 175 px body, measured up from the feet. */
 const ENCORE_EYE_Y = 152;
 
@@ -683,8 +685,15 @@ export class Renderer {
     c.setTransform(this.sx, 0, 0, this.sy, 0, 0);
 
     if (g.flash > 0) { c.fillStyle = `rgba(255,248,221,${g.flash * 2.3})`; c.fillRect(0, 0, W, H); }
+    // 万象停织: the stopped world is a tapestry and only 织萌 keeps her colour (orimoeFx.ts draws it).
+    const stopper = g.timeStop !== null ? g.fighterById(g.timeStop) : undefined;
+    const weaving = stopper?.attack?.skill.fx === 'orimoe-weave' ? stopper.attack : null;
+    if (stopper && weaving) {
+      const foe = weaving.hold >= 0 ? g.fighterById(weaving.hold) : undefined;
+      drawOrimoeStop(c, stopper, weaving, foe, v => zoomAbout(v, bodyScale, stopper.x, stopper.y, () => this.view(stopper.data.id).draw(v, stopper, stopper.x, stopper.y, 1)), isLiteFx());
+    }
     // 此即世界: the stage goes dark, two spotlights pin her — the cone leaves her lit, not veiled.
-    if (g.timeStop !== null) {
+    else if (g.timeStop !== null) {
       const her = g.fighterById(g.timeStop);
       const gx = her ? her.x : W / 2;
       const sway = Math.sin(g.age * 5) * 10;
