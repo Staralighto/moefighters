@@ -8,6 +8,7 @@ import type { Sfx } from '../audio/sfx.ts';
 import { chunk } from '../assets/chunk.ts';
 import type { MatchSetup } from '../ui/select.ts';
 import { earn } from '../save/wallet.ts';
+import { dressCharacter } from '../shop/state.ts';
 import { toast } from '../ui/toast.ts';
 import { ALL_STAGES, HEROES, chapterOf, difficultyOf, stageById, storyFoes, type Goal, type StoryStage } from './chapters.ts';
 import { recordClear, starCount, storyProgress } from './progress.ts';
@@ -40,7 +41,7 @@ export function setupFor(s: StoryStage): MatchSetup {
   const b = s.battle!;
   const lead = storyProgress().lead;
   const ids = b.us ?? (lead ? [HEROES[1], HEROES[0]] : [...HEROES]);
-  const us = ids.map(id => ROSTER_BY_ID.get(id)!);
+  const us = ids.map(id => dressCharacter(ROSTER_BY_ID.get(id)!));
   // 对面的体力、伤害、词条按剧情难度标准（chapters.ts storyFoes）。
   const std = storyFoes(s);
   const foes = std.map(f => { const c = ROSTER_BY_ID.get(f.id)!; return f.hp !== 1 ? { ...c, hp: Math.round(c.hp * f.hp) } : c; });

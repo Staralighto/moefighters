@@ -39,10 +39,21 @@ export function grant(id: string): boolean {
   if (!ID.test(id) || owns(id)) return false;
   return commit({ ...inv, owned: [...inv.owned, id] });
 }
+/** 调试 / 测试用：从仓库收回一件物品并顺手卸下。 */
+export function revoke(id: string): boolean {
+  if (!owns(id)) return false;
+  const nextEq = { ...inv.equipped };
+  for (const [slot, val] of Object.entries(nextEq)) if (val === id) delete nextEq[slot];
+  return commit({ ...inv, owned: inv.owned.filter(x => x !== id), equipped: nextEq });
+}
 export function hasFlag(f: string): boolean { return inv.flags.includes(f); }
 export function setFlag(f: string): boolean {
   if (!FLAG.test(f) || hasFlag(f)) return false;
   return commit({ ...inv, flags: [...inv.flags, f] });
+}
+export function clearFlag(f: string): boolean {
+  if (!hasFlag(f)) return false;
+  return commit({ ...inv, flags: inv.flags.filter(x => x !== f) });
 }
 export function equipped(slot: string): string | undefined { return inv.equipped[slot]; }
 /** id 为 undefined 时卸下，回到默认款。是否拥有由调用方（shop/state.ts）判断，默认款不在 owned 里。 */

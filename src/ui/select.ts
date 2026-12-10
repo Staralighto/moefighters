@@ -5,7 +5,8 @@ import { renderTerms } from '../data/glossary.ts';
 import { stampOf } from './stamps.ts';
 import type { CharacterData, StageData } from '../data/types.ts';
 import { BAND_BY_ID, groupOf, type BandId } from '../data/bands.ts';
-import { stagePool } from '../shop/state.ts';
+import { applySkin, avatarFallbackChain, viewKey, viewOf } from '../data/skins.ts';
+import { dressCharacter, equippedSkinId, stagePool } from '../shop/state.ts';
 import type { ChallengeMods, Mode } from '../game/game.ts';
 import type { FighterView } from '../render/view.ts';
 import { previewFighter, type Fighter } from '../game/fighter.ts';
@@ -215,8 +216,9 @@ export class SelectScreen {
   private place: 'local' | 'net' = 'local';
   /** True while an online flow is on the step board. Picks stay put until 取消. */
   private netLocked = false;
-  /** Online ready phase: peer's currently picked character id and codename. */
+  /** Online ready phase: peer's currently picked character id, skin id and codename. */
   private netPeerCharId = '';
+  private netPeerSkinId = '';
   private netPeerCode = '';
   /** Stage-1 opponents, rolled on entering challenge mode and shown in the two enemy slots. */
   private challengeEnemies: CharacterData[] = rollEnemies();
@@ -266,9 +268,10 @@ export class SelectScreen {
     return this.stageId === 'random' ? pool[Math.floor(Math.random() * pool.length)] : this.stage;
   }
 
-  /** The character this player takes online, and the stage a host would use. */
-  onlinePick(): { charId: string; stageId: string } {
-    return { charId: this.roster[this.selected[0]].id, stageId: this.resolveStage().id };
+  /** The character and equipped skin this player takes online, and the stage a host would use. */
+  onlinePick(): { charId: string; stageId: string; skinId?: string } {
+    const charId = this.roster[this.selected[0]].id;
+    return { charId, stageId: this.resolveStage().id, skinId: equippedSkinId(charId) };
   }
 
   /** Switch to 1V1 CPU and select the named character for 1P (used by Sound Rush funnel). */
@@ -497,8 +500,9 @@ export class SelectScreen {
 
   /** What card i needs for the current mode. Both paths are idempotent (the image queue and loader dedupe). */
   private load(i: number): void {
-    const c = this.roster[i];
-    if (!c) return;
+    const base = this.roster[i];
+    if (!base) return;
+    const c = dressCharacter(base);
     if (this.thumb === 'face') {
       void this.wantFace(i);
       // 舞台立绘仍是全身。必须和头像一起开始加载，不能排到点击时再拉。
@@ -563,25 +567,50 @@ export class SelectScreen {
   /** One completion per card as well as one download per path, even while a flip is loading. */
   private wantFace(index: number): Promise<void> {
     const btn = this.rosterButtons[index];
-    const c = this.roster[index];
+    const base = this.roster[index];
     const img = btn?.querySelector<HTMLImageElement>('.face img');
-    if (!btn || !c || !img) return Promise.resolve();
-    if (btn.dataset.face === 'ready' || btn.dataset.face === 'none') return Promise.resolve();
-    const pending = this.faceLoads.get(btn);
-    if (pending) return pending;
+    if (!btn || !base || !img) return Promise.resolve();
+    const c = dressCharacter(base);
+    const chain = avatarFallbackChain(c).slice(0, -1); // exclude placeholder so missing avatar falls back to sprite
+    const want = chain[0];
+    if (btn.dataset.faceSrc === want && (btn.dataset.face === 'ready' || btn.dataset.face === 'none')) return Promise.resolve();
+    if (btn.dataset.faceSrc === want) {
+      const pending = this.faceLoads.get(btn);
+      if (pending) return pending;
+    }
+    btn.dataset.faceSrc = want;
     btn.dataset.face = 'loading';
-    const loading = loadImage(`/avatars/${c.id}.png`).then(im => {
-      if (!btn.isConnected) return;
+    const tryAt = (i: number): Promise<HTMLImageElement> => loadImage(chain[i]).catch(err => (i + 1 < chain.length ? tryAt(i + 1) : Promise.reject(err)));
+    const loading = tryAt(0).then(im => {
+      if (!btn.isConnected || btn.dataset.faceSrc !== want) return;
       img.src = im.src;
       btn.dataset.face = 'ready';
+      btn.dataset.view = this.viewOf(btn, this.thumb);
     }, () => {
-      if (!btn.isConnected) return;
+      if (!btn.isConnected || btn.dataset.faceSrc !== want) return;
       btn.dataset.face = 'none';
       btn.dataset.view = 'sprite';
       this.onNeedSprite(c);
     });
     this.faceLoads.set(btn, loading);
     return loading;
+  }
+
+  /** Called when inventory changes (e.g. equipping/unequipping a skin in the locker). */
+  syncSkins(): void {
+    this.rosterButtons.forEach((btn, i) => {
+      const base = this.roster[i];
+      if (!base) return;
+      const want = avatarFallbackChain(dressCharacter(base))[0];
+      if (btn.dataset.faceSrc && btn.dataset.faceSrc !== want) {
+        delete btn.dataset.face;
+        delete btn.dataset.faceSrc;
+        this.faceLoads.delete(btn);
+      }
+    });
+    for (const i of this.near) this.load(i);
+    this.onShown(this.cast());
+    this.onRefresh();
   }
 
   private renderRoster(): void {
@@ -592,7 +621,7 @@ export class SelectScreen {
       const c = this.roster[i];
       b.onclick = () => { if (this.rosterButtons[i] === b) this.pick(i); };
       b.onpointerenter = b.onfocus = () => {
-        if (this.thumb === 'face' && this.rosterButtons[i] === b) this.onNeedSprite(c);
+        if (this.thumb === 'face' && this.rosterButtons[i] === b) this.onNeedSprite(dressCharacter(c));
       };
     });
     this.rosterCanvases = this.rosterButtons.map(b => b.querySelector('canvas')!);
@@ -636,8 +665,8 @@ export class SelectScreen {
   setup(): MatchSetup {
     // Challenge fields the foe(s) shown in the enemy slots; the buff is armed later, per stage.
     const characters = this.mode === 'challenge'
-      ? [this.roster[this.selected[0]], ...this.challengeEnemies]
-      : this.selected.map(i => this.roster[i]);
+      ? [dressCharacter(this.roster[this.selected[0]]), ...this.challengeEnemies.map(e => dressCharacter(e))]
+      : this.selected.map(i => dressCharacter(this.roster[i]));
     return {
       characters,
       mode: this.mode,
@@ -680,10 +709,11 @@ export class SelectScreen {
     this.refresh();
   }
 
-  /** Update peer preview and codename during the 10-second online ready phase. */
-  setOnlinePeer(charId: string, codename: string): void {
-    if (this.netPeerCharId === charId && this.netPeerCode === codename) return;
+  /** Update peer preview, skin and codename during the 10-second online ready phase. */
+  setOnlinePeer(charId: string, codename: string, skinId = ''): void {
+    if (this.netPeerCharId === charId && this.netPeerCode === codename && this.netPeerSkinId === skinId) return;
     this.netPeerCharId = charId;
+    this.netPeerSkinId = skinId;
     this.netPeerCode = codename;
     this.refresh();
   }
@@ -697,6 +727,7 @@ export class SelectScreen {
     if (place === 'net') this.side = 0;
     this.netLocked = false;
     this.netPeerCharId = '';
+    this.netPeerSkinId = '';
     this.netPeerCode = '';
     document.body.classList.remove('net-locked');
     if (leaving) cancelOnline();
@@ -837,7 +868,10 @@ export class SelectScreen {
     const previous = this.selected[this.side];
     if (previous !== index) {
       this.selected[this.side] = index;
-      if (this.place === 'net') notifyOnlinePick(this.roster[index].id);
+      if (this.place === 'net') {
+        const id = this.roster[index].id;
+        notifyOnlinePick(id, equippedSkinId(id));
+      }
       this.refreshSelection([previous, index]);
       this.save();
       this.onShown(this.cast());
@@ -1184,7 +1218,7 @@ export class SelectScreen {
       for (const i of this.near) {
         // A card showing its avatar hides the sprite, unless it fell back to it.
         if (this.rosterButtons[i]?.dataset.view === 'face') continue;
-        this.portrait(this.rosterCanvases[i], this.roster[i], 1, .46, 93);
+        this.portrait(this.rosterCanvases[i], dressCharacter(this.roster[i]), 1, .46, 93);
       }
     }
   }
@@ -1192,9 +1226,11 @@ export class SelectScreen {
   /** Challenge enemy slots read the rolled pair; online slot 1 shows peer's choice when known, or mirrors player's choice; every other slot reads the roster selection. */
   private slotChar(v: SlotView): CharacterData {
     if (this.place === 'net' && v.slot === 1) {
-      return (this.netPeerCharId && this.allRoster.find(c => c.id === this.netPeerCharId)) || this.roster[this.selected[0]];
+      const peer = this.netPeerCharId ? this.allRoster.find(c => c.id === this.netPeerCharId) : undefined;
+      return peer ? applySkin(peer, this.netPeerSkinId) : dressCharacter(this.roster[this.selected[0]]);
     }
-    return this.mode === 'challenge' && v.slot > 0 ? this.challengeEnemies[v.slot - 1] : this.roster[this.selected[v.slot]];
+    const base = this.mode === 'challenge' && v.slot > 0 ? this.challengeEnemies[v.slot - 1] : this.roster[this.selected[v.slot]];
+    return dressCharacter(base);
   }
 
   private design(canvas: HTMLCanvasElement): { w: number; h: number } {
@@ -1205,7 +1241,7 @@ export class SelectScreen {
 
   private portrait(canvas: HTMLCanvasElement, c: CharacterData, facing: 1 | -1, scale: number, baseY: number, stage = false): void {
     const ctx = canvas.getContext('2d');
-    const view = this.views.get(c.id);
+    const view = viewOf(this.views, c);
     if (!ctx || !view) return;
     const design = this.design(canvas);
     const k = fitCanvasCached(canvas, design.w, design.h);
@@ -1219,9 +1255,10 @@ export class SelectScreen {
     }
     // Reuse the stand-in instead of building a fresh Fighter every frame; the view only
     // reads its anim clock, so advancing it in place draws exactly the same pose.
+    const key = viewKey(c);
     let pv = this.previewCache.get(canvas);
-    if (!pv || pv.id !== c.id || pv.facing !== facing) {
-      pv = { id: c.id, facing, f: previewFighter(c, 0, facing), enter: NaN, landed: false, drawn: '' };
+    if (!pv || pv.id !== key || pv.facing !== facing) {
+      pv = { id: key, facing, f: previewFighter(c, 0, facing), enter: NaN, landed: false, drawn: '' };
       this.previewCache.set(canvas, pv);
     }
     pv.f.animTime = this.time;

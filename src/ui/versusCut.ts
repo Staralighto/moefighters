@@ -1,10 +1,10 @@
 import { reducedMotion } from './motion.ts';
 import type { CharacterData } from '../data/types.ts';
+import { resolvePortrait, viewOf } from '../data/skins.ts';
 import type { FighterView } from '../render/view.ts';
 import { previewFighter, type Fighter } from '../game/fighter.ts';
 import { fitCanvasCached } from './canvasFit.ts';
 import type { UiSound } from '../audio/sfx.ts';
-import { portraitOf } from '../data/portraits.ts';
 import { loadImage } from '../assets/loader.ts';
 
 /* 开打过场: the cut between the select screen and the fight, laid out like a gig poster. Each side
@@ -74,7 +74,7 @@ function figureHTML(c: CharacterData): string {
 /** 这一边有人没有立绘（交付表里没有）就整边不出立绘，留在色圆 + 小人版。
  *  --fy 是脸在立绘里的高度（portraits.ts）：CSS 按它把每个人的脸对到同一高度，高矮不同的角色头不会一高一低。 */
 function artHTML(list: CharacterData[]): string {
-  const arts = list.map(c => portraitOf(c.id));
+  const arts = list.map(c => resolvePortrait(c));
   if (arts.some(a => !a)) return '';
   return `<div class="vs-art">${arts.map((a, i) => `<i class="vs-art-${i ? 'mate' : 'lead'}"><img alt="" data-src="${a!.src}" style="--fy:${a!.face.y}" draggable="false"></i>`).reverse().join('')}</div>`;
 }
@@ -167,12 +167,12 @@ export function showVersus(sides: VersusSides, stageName: string, modeLabel: str
   figures = [];
   const canvases = [...cut.querySelectorAll<HTMLCanvasElement>('.vs-fighter canvas')];
   const cast = [...sides.left.map(c => [c, 1] as const), ...sides.right.map(c => [c, -1] as const)];
-  cast.forEach(([c, facing], i) => figures.push({ canvas: canvases[i], view: views.get(c.id), f: previewFighter(c, 0, facing), drawn: '' }));
+  cast.forEach(([c, facing], i) => figures.push({ canvas: canvases[i], view: viewOf(views, c), f: previewFighter(c, 0, facing), drawn: '' }));
   ghosts = [];
   for (const [id, list, facing] of [['vs-left', sides.left, 1], ['vs-right', sides.right, -1]] as const) {
     const c = list[0];
     const canvas = $(id).querySelector<HTMLCanvasElement>('.vs-ghost canvas');
-    if (c && canvas) ghosts.push({ canvas, view: views.get(c.id), f: previewFighter(c, 0, facing), tint: darken(c.color, GHOST_DARKEN), facing, drawn: '' });
+    if (c && canvas) ghosts.push({ canvas, view: viewOf(views, c), f: previewFighter(c, 0, facing), tint: darken(c.color, GHOST_DARKEN), facing, drawn: '' });
   }
   shownAt = performance.now();
   open = true;

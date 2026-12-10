@@ -11,10 +11,20 @@ export const PORTRAITS: Record<string, { v: string; h: string; face: readonly [n
     "h": "3f705d8a",
     "face": [0.491, 0.159]
   },
+  "anon-christmas": {
+    "v": "v4",
+    "h": "2be38d68",
+    "face": [0.481, 0.148]
+  },
   "soyo": {
     "v": "v1",
     "h": "9d187837",
     "face": [0.481, 0.148]
+  },
+  "soyo-christmas": {
+    "v": "v3",
+    "h": "21c58c0f",
+    "face": [0.5, 0.151]
   },
   "tensora": {
     "v": "v1",

@@ -13,14 +13,14 @@ function idlePortraits(): Plugin {
     name: 'idle-portraits',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        const match = /^\/sprites\/([a-z0-9-]+)\/(?:idle\.png|([a-z0-9-]+)-idle\.png)(?:\?.*)?$/.exec(req.url ?? '');
+        const match = /^\/sprites\/((?:[a-z0-9-]+\/)+)(?:idle\.png|([a-z0-9-]+)-idle\.png)(?:\?.*)?$/.exec(req.url ?? '');
         if (!match || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
-        const id = match[1];
+        const dir = match[1];
         const sheet = match[2] ?? 'common';
         try {
-          const file = fileURLToPath(new URL(`./public/sprites/${id}/${sheet}.png`, import.meta.url));
+          const file = fileURLToPath(new URL(`./public/sprites/${dir}${sheet}.png`, import.meta.url));
           const mtime = statSync(file).mtimeMs;
-          const key = id + '/' + sheet;
+          const key = dir + sheet;
           let crop = crops.get(key);
           if (!crop || crop.mtime !== mtime) {
             crop = { mtime, image: sharp(file).extract({ left: 0, top: 0, width: 256, height: 256 }).png().toBuffer() };

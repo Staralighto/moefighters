@@ -1,5 +1,7 @@
 import { staticUrl } from '../assets/loader.ts';
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
+import { avatarPath } from '../data/skins.ts';
+import { dressCharacter } from '../shop/state.ts';
 import { MAX_FLOOR } from './constants.ts';
 import { RELICS } from './relics.ts';
 import { difficultyHealthBonus, MAX_DIFFICULTY } from './run.ts';
@@ -21,7 +23,7 @@ export function radioHome(save: RadioSave): string {
   const hero = run && PLAYABLE_BY_ID.get(run.heroId);
   const summary = run && hero ? `
     <div class="cm-radio-resume">
-      <img src="${staticUrl(`/avatars/${hero.id}.png`)}" alt="">
+      <img src="${staticUrl(avatarPath(dressCharacter(hero)))}" alt="">
       <div><b>${hero.name}</b><span>第 ${run.floor} / ${MAX_FLOOR} 层 · 难度 ${tierLabel(run.difficulty)}</span></div>
       <button type="button" class="cm-radio-discard" data-act="discard-open">放弃本局</button>
     </div>` : '';

@@ -1,11 +1,12 @@
 /* 卡牌模式 · 卡面（v0 出卡 + 25 张织萌 Q 版通用牌）。样式照 docs/mockups/card-face.html。 */
 import { BANDS } from '../data/bands.ts';
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
-import { portraitOf } from '../data/portraits.ts';
+import { avatarPath, resolvePortrait, viewOf } from '../data/skins.ts';
 import type { CharacterData } from '../data/types.ts';
 import { ATTACK_STATES, makeFighter } from '../game/fighter.ts';
 import { staticUrl, loadInto, type ImageCache } from '../assets/loader.ts';
 import type { FighterView } from '../render/view.ts';
+import { dressCharacter } from '../shop/state.ts';
 import { type CardDef, KIND_NAME } from './convert.ts';
 import { genericArtSources, genericDesc } from './generic.ts';
 
@@ -33,7 +34,11 @@ export function setFaceContext(images: ImageCache, views: Map<string, FighterVie
 /** 这些牌的画要用到的图（L 立绘 + 通用牌姿势与配景）。 */
 export function artSources(ds: CardDef[]): string[] {
   const out = new Set<string>(genericArtSources(ds));
-  for (const d of ds) if (d.slot === 5 && d.charId) { const p = portraitOf(d.charId); if (p) out.add(p.src); }
+  for (const d of ds) if (d.slot === 5 && d.charId) {
+    const base = PLAYABLE_BY_ID.get(d.charId);
+    const p = resolvePortrait(base ? dressCharacter(base) : d.charId);
+    if (p) out.add(p.src);
+  }
   return [...out];
 }
 
@@ -131,7 +136,7 @@ function romaji(ctx: CanvasRenderingContext2D, text: string, dark: boolean): voi
 /* ---------- 剪影：技能生效时刻那一格 ---------- */
 const S = 400;
 function poseMask(c: CharacterData, slot: number): HTMLCanvasElement | null {
-  const view = VIEWS?.get(c.id);
+  const view = VIEWS ? viewOf(VIEWS, c) : undefined;
   if (!view || (view.sheetReady && !view.sheetReady())) return null;
   const f = makeFighter(c, 0, { x: 0, facing: 1, controller: null, energy: 999, team: 0 });
   const skill = c.skills[slot];
@@ -330,8 +335,8 @@ function renderGenericArt(ctx: CanvasRenderingContext2D, d: CardDef): boolean {
 const artCache = new Map<string, HTMLCanvasElement>();
 const pending = new Set<string>();
 
-function portraitImg(id: string): HTMLImageElement | null {
-  const p = portraitOf(id);
+function portraitImg(c: CharacterData): HTMLImageElement | null {
+  const p = resolvePortrait(c);
   if (!p || !IMAGES) return null;
   const hit = IMAGES.get(p.src);
   if (hit?.naturalWidth) return hit;
@@ -340,12 +345,13 @@ function portraitImg(id: string): HTMLImageElement | null {
 }
 
 export function renderArt(d: CardDef): HTMLCanvasElement {
-  const key = d.base.replace(/\+$/, '');
+  const base = d.charId ? PLAYABLE_BY_ID.get(d.charId) : undefined;
+  const c = base ? dressCharacter(base) : undefined;
+  const key = d.base.replace(/\+$/, '') + (c?.skin ? '@' + c.skin : '');
   const hit = lruGet(artCache, key);
   if (hit) return hit;
   const cv = mk(W * DPR, H * DPR), ctx = cv.getContext('2d')!;
   ctx.scale(DPR, DPR);
-  const c = d.charId ? PLAYABLE_BY_ID.get(d.charId) : undefined;
   const color = c?.color ?? '#7d8aa8';
   let ok = true;
   if (!c || d.genericId) {
@@ -354,7 +360,7 @@ export function renderArt(d: CardDef): HTMLCanvasElement {
     ground(ctx, 'disc', color);
     soft(ctx, W * .7, H * .3, 110, color, .55);
     romaji(ctx, romajiOf(c.id), true);
-    const p = portraitImg(c.id);
+    const p = portraitImg(c);
     if (p) { const s = (H * 2.1) / p.naturalHeight; ctx.drawImage(p, W * .42 - p.naturalWidth * s / 2, 8, p.naturalWidth * s, p.naturalHeight * s); } else ok = false;
     const v = ctx.createLinearGradient(0, H * .6, 0, H); v.addColorStop(0, 'rgba(20,10,20,0)'); v.addColorStop(1, 'rgba(20,10,20,.55)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
   } else {
@@ -447,11 +453,12 @@ const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt
 
 /** 一张卡（DOM）。buff：当前强化层数；costOverride：动态降费后显示的费用。 */
 export function cardEl(d: CardDef, buff = 0, costOverride?: number): HTMLElement {
-  const c = d.charId ? PLAYABLE_BY_ID.get(d.charId) : undefined;
+  const base = d.charId ? PLAYABLE_BY_ID.get(d.charId) : undefined;
+  const c = base ? dressCharacter(base) : undefined;
   const el = document.createElement('div');
   el.className = 'cf-card' + (d.slot === 5 ? ' holo' : '') + (d.plus ? ' plus' : '');
   el.style.setProperty('--k', KCOLOR[d.kind]);
-  const avatar = c ? staticUrl(`/avatars/${c.id}.png`) : '';
+  const avatar = c ? staticUrl(avatarPath(c)) : '';
   const shownCost = d.unplayable ? '—' : d.xCost ? 'X' : d.qi ? String(d.qi) : String(costOverride ?? d.cost);
   const disc = !d.qi && !d.xCost && !d.unplayable && costOverride !== undefined && costOverride < d.cost;
   const footLeft = d.genericId || !c

@@ -2,9 +2,10 @@
    联机时房主替客人算好一份随 netEnd 发过去。渲染在 ui/report.ts。 */
 
 import { ROSTER_BY_ID } from '../data/characters.ts';
+import { validSkinFor } from '../data/skins.ts';
 import type { FightGame } from './game.ts';
 
-export interface ReportFighter { id: string; hp: number }
+export interface ReportFighter { id: string; hp: number; skin?: string }
 
 export interface MatchReport {
   /** 从观看者座位看：true 赢、false 输。本地双人或无人操作时为 null，标题只说谁获胜。 */
@@ -65,7 +66,7 @@ export function buildReport(g: FightGame, viewer: number | null, online = false)
   const body = (team: number) => g.fighters.filter(f => f.team === team && !f.minion && !f.echo);
   // 活着就至少 1%：赢家剩 0.4% 不能写成 0%。
   const pct = (hp: number, max: number) => hp <= 0 || !(max > 0) ? 0 : Math.max(1, Math.min(100, Math.round(hp / max * 100)));
-  const side = (team: number): ReportFighter[] => body(team).map(f => ({ id: f.data.id, hp: pct(f.hp, f.data.hp) }));
+  const side = (team: number): ReportFighter[] => body(team).map(f => ({ id: f.data.id, hp: pct(f.hp, f.data.hp), ...(f.data.skin ? { skin: f.data.skin } : {}) }));
   const teamPct = (team: number) => {
     const b = body(team);
     const max = b.reduce((n, f) => n + f.data.hp, 0);
@@ -119,7 +120,8 @@ export function sanitizeReport(v: unknown): MatchReport | null {
       const id = f && typeof f === 'object' ? (f as Record<string, unknown>).id : null;
       const hp = f && typeof f === 'object' ? int((f as Record<string, unknown>).hp, 100) : null;
       if (typeof id !== 'string' || !ROSTER_BY_ID.has(id) || hp == null) return null;
-      out.push({ id, hp });
+      const skin = validSkinFor(id, (f as Record<string, unknown>).skin);
+      out.push(skin ? { id, hp, skin } : { id, hp });
     }
     return out;
   };

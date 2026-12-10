@@ -1,5 +1,6 @@
 import { reducedMotion } from './motion.ts';
 import { ticketStyle } from '../shop/state.ts';
+import { avatarFallbackChain } from '../data/skins.ts';
 import type { CharacterData } from '../data/types.ts';
 import type { FightGame } from '../game/game.ts';
 import { SLOT_TINTS, skillsOf, type Fighter } from '../game/fighter.ts';
@@ -144,11 +145,11 @@ export function updateHUD(g: FightGame): void {
     if (faces && (n === 1 || n === 2)) {
       const avatar = $m('hud-avatar' + n) as HTMLImageElement;
       if (avatar.hidden) avatar.hidden = false;
-      const logical = `/avatars/${f.data.id}.png`;
-      const src = assetUrl(logical);
+      const chain = avatarFallbackChain(f.data);
+      const src = assetUrl(chain[0]);
       const swapped = avatar.dataset.src !== src;
-      // Production tries the near-lossless WebP, then this PNG. A missing file lands on the gray placeholder.
-      if (swapped) { avatar.dataset.src = src; assignFirst(avatar, [logical, '/avatars/placeholder.png']); }
+      // Production tries the near-lossless WebP, then this PNG. A missing file falls back to the base avatar / placeholder.
+      if (swapped) { avatar.dataset.src = src; assignFirst(avatar, chain); }
       const state = f.hp <= 0 ? 'ko' : f.hp <= f.data.hp / 4 ? 'low' : '';
       if ((avatar.dataset.state ?? '') !== state) avatar.dataset.state = state;
       const hpStr = String(f.hp);

@@ -379,6 +379,12 @@ export interface CharacterData {
   title: string;
   quote: string;
   color: string;
+  /** Equipped skin key (src/data/skins.ts). Unset on base roster entries; set by applySkin(). */
+  skin?: string;
+  /** Optional avatar PNG override set by a skin. Unset uses `/avatars/${id}.png`. */
+  avatar?: string;
+  /** Optional full-body portrait key in src/data/portraits.gen.ts set by a skin. Unset uses `id`. */
+  portrait?: string;
   /** Units the character belongs to, ids from bands.ts. Unset = no band (薇欧拉, the
    *  headless dummies). Multiple entries only for dual-affiliation members (初华:
    *  Ave Mujica first, sumimi second — bands[0] is the select-screen group). */

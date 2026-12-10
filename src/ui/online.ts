@@ -1,6 +1,7 @@
 /* Online lobby. The select screen shows this panel only while place is 联网. */
 
 import { PLAYABLE, PLAYABLE_BY_ID, PUBLIC_ROSTER } from '../data/characters.ts';
+import { validSkinFor } from '../data/skins.ts';
 import { ultShowPref } from './settings.ts';
 import { NET_BUILD, NET_HASH, cleanCode } from '../net/proto.ts';
 import { acceptAnswer, createGuest, createHost, NetFail, type Link } from '../net/rtc.ts';
@@ -169,13 +170,16 @@ export function setCodenameWords(adj: string, charName: string): Codename {
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
-export interface OnlinePick { charId: string; stageId: string }
+export interface OnlinePick { charId: string; stageId: string; skinId?: string }
 /** How the match runs: lockstep with this seed, or host snapshots (seed 0). The host decides. */
 export interface NetPlan {
   mode: 'lock' | 'snap';
   seed: number;
   /** 必杀演出用特写：房主收到客人的 hello 后算（双方都选了特写才是 true），随 welcome / go 发给客人。 */
   cut?: boolean;
+  /** 双方各自装备的皮肤 key（校验后随 go 下发，未装备为空串或省略）。 */
+  hostSkin?: string;
+  guestSkin?: string;
 }
 
 export interface OnlineStart {
@@ -200,17 +204,17 @@ let codeShown = '';
 let codeAt = -1;
 let startFight: OnlineStart = () => {};
 let setLocked: (on: boolean) => void = () => {};
-let setPeer: (charId: string, codename: string) => void = () => {};
+let setPeer: (charId: string, codename: string, skinId?: string) => void = () => {};
 let currentPick: () => OnlinePick = () => ({ charId: '', stageId: '' });
-let readySendPick: ((charId: string) => void) | null = null;
+let readySendPick: ((charId: string, skinId?: string) => void) | null = null;
 let readySendCode: ((code: string) => void) | null = null;
 let readyClickReady: (() => void) | null = null;
 let turnCache: RTCIceServer[] | null = null;
 let turnCacheAt = 0;
 
 /** Called by SelectScreen when the local player changes character during the 10s ready countdown. */
-export function notifyOnlinePick(charId: string): void {
-  readySendPick?.(charId);
+export function notifyOnlinePick(charId: string, skinId?: string): void {
+  readySendPick?.(charId, skinId);
 }
 
 /** TURN credentials the mailbox mints (op 'turn') for a live room, or undefined to fall back
@@ -539,9 +543,12 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
     let helloTimer = 0;
     let cdTimer = 0;
     let remain = READY_SECONDS;
-    let myChar = currentPick().charId || picked.charId;
+    const initPick = currentPick();
+    let myChar = initPick.charId || picked.charId;
+    let mySkin = validSkinFor(myChar, initPick.skinId ?? picked.skinId);
     let myCode = formatCodename(ensureCodename());
     let peerChar = '';
+    let peerSkin = '';
     let peerCode = '';
     let stageId = picked.stageId;
     let plan: NetPlan = { mode: NET_MODE, seed: NET_MODE === 'lock' ? (Math.random() * 2 ** 32) >>> 0 : 0 };
@@ -574,14 +581,18 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
 
     const launchHost = () => {
       if (settled || role !== 'host') return;
-      const finalHost = currentPick().charId || myChar;
+      const nowPick = currentPick();
+      const finalHost = nowPick.charId || myChar;
+      const finalHostSkin = validSkinFor(finalHost, nowPick.skinId ?? mySkin);
       const finalGuest = peerChar || finalHost;
-      link.sendRel({ t: 'go', build: NET_BUILD, hash: NET_HASH, hostChar: finalHost, guestChar: finalGuest, stageId, plan });
+      const finalGuestSkin = peerChar ? validSkinFor(finalGuest, peerSkin) : finalHostSkin;
+      const goPlan: NetPlan = { ...plan, hostSkin: finalHostSkin || undefined, guestSkin: finalGuestSkin || undefined };
+      link.sendRel({ t: 'go', build: NET_BUILD, hash: NET_HASH, hostChar: finalHost, guestChar: finalGuest, stageId, plan: goPlan });
       finish(() => {
         live = null;
         showIdle();
         setLocked(false);
-        startFight('host', finalHost, finalGuest, stageId, link, plan);
+        startFight('host', finalHost, finalGuest, stageId, link, goPlan);
         resolve();
       });
     };
@@ -606,13 +617,14 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
 
       setLocked(false);
       document.body.classList.add('net-ready-phase');
-      setPeer(peerChar, peerCode);
+      setPeer(peerChar, peerCode, peerSkin);
       syncReadyBtn();
 
-      readySendPick = (nextChar: string) => {
+      readySendPick = (nextChar: string, nextSkin?: string) => {
         if (settled || !PLAYABLE_BY_ID.has(nextChar)) return;
         myChar = nextChar;
-        link.sendRel({ t: 'pick', charId: myChar });
+        mySkin = validSkinFor(myChar, nextSkin);
+        link.sendRel({ t: 'pick', charId: myChar, skinId: mySkin });
       };
       readySendCode = (nextCode: string) => {
         if (settled) return;
@@ -644,7 +656,8 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
       if (msg.t === 'pick') {
         if (typeof msg.charId === 'string' && PLAYABLE_BY_ID.has(msg.charId)) {
           peerChar = msg.charId;
-          if (inReady) setPeer(peerChar, peerCode);
+          peerSkin = validSkinFor(peerChar, msg.skinId);
+          if (inReady) setPeer(peerChar, peerCode, peerSkin);
         }
         return;
       }
@@ -652,7 +665,7 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
         const clean = validCodenameText(msg.code);
         if (clean) {
           peerCode = clean;
-          if (inReady) setPeer(peerChar, peerCode);
+          if (inReady) setPeer(peerChar, peerCode, peerSkin);
         }
         return;
       }
@@ -671,12 +684,15 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
         if (settled) return;
         if (!inReady) {
           peerChar = guestChar;
+          peerSkin = validSkinFor(guestChar, msg.skinId);
           peerCode = validCodenameText(msg.code);
         }
-        myChar = currentPick().charId || myChar;
+        const nowPick = currentPick();
+        myChar = nowPick.charId || myChar;
+        mySkin = validSkinFor(myChar, nowPick.skinId ?? mySkin);
         myCode = formatCodename(ensureCodename());
         plan = { ...plan, cut: ultShowPref() === 'cut' && msg.cut === true };
-        link.sendRel({ t: 'welcome', build: NET_BUILD, hash: NET_HASH, hostChar: myChar, stageId, code: myCode, plan });
+        link.sendRel({ t: 'welcome', build: NET_BUILD, hash: NET_HASH, hostChar: myChar, hostSkin: mySkin, stageId, code: myCode, plan });
         if (myReady) link.sendRel({ t: 'ready' });
         enterReady();
         return;
@@ -690,6 +706,7 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
         }
         if (settled || inReady) return;
         peerChar = hostChar;
+        peerSkin = validSkinFor(hostChar, msg.hostSkin);
         peerCode = validCodenameText(msg.code);
         stageId = stg;
         const raw = (msg.plan ?? {}) as Partial<NetPlan>;
@@ -711,7 +728,11 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
           showIdle();
           setLocked(false);
           const raw = (msg.plan ?? {}) as Partial<NetPlan>;
-          const goPlan: NetPlan = raw.mode === 'lock' && Number.isInteger(raw.seed) ? { mode: 'lock', seed: raw.seed!, cut: raw.cut === true } : { mode: 'snap', seed: 0, cut: raw.cut === true };
+          const hostSkin = validSkinFor(hostChar, raw.hostSkin) || undefined;
+          const guestSkin = validSkinFor(guestChar, raw.guestSkin) || undefined;
+          const goPlan: NetPlan = raw.mode === 'lock' && Number.isInteger(raw.seed)
+            ? { mode: 'lock', seed: raw.seed!, cut: raw.cut === true, hostSkin, guestSkin }
+            : { mode: 'snap', seed: 0, cut: raw.cut === true, hostSkin, guestSkin };
           startFight('guest', hostChar, guestChar, stg, link, goPlan);
           resolve();
         });
@@ -719,9 +740,11 @@ function handshake(link: Link, role: 'host' | 'guest', picked: OnlinePick, board
     });
     if (role === 'guest') {
       const sendHello = () => {
-        myChar = currentPick().charId || myChar;
+        const nowPick = currentPick();
+        myChar = nowPick.charId || myChar;
+        mySkin = validSkinFor(myChar, nowPick.skinId ?? mySkin);
         myCode = formatCodename(ensureCodename());
-        link.sendRel({ t: 'hello', build: NET_BUILD, hash: NET_HASH, charId: myChar, code: myCode, soft: document.body.classList.contains('touch'), cut: ultShowPref() === 'cut' });
+        link.sendRel({ t: 'hello', build: NET_BUILD, hash: NET_HASH, charId: myChar, skinId: mySkin, code: myCode, soft: document.body.classList.contains('touch'), cut: ultShowPref() === 'cut' });
       };
       sendHello();
       // One dropped hello used to sit here until the 8s timeout. Keep knocking until welcome/go/bad.
@@ -851,7 +874,7 @@ export function bindOnline(
   pick: () => OnlinePick,
   start: OnlineStart,
   lock: (on: boolean) => void,
-  onPeer: (charId: string, codename: string) => void = () => {},
+  onPeer: (charId: string, codename: string, skinId?: string) => void = () => {},
   openModal: (dialog: HTMLDialogElement) => void = d => d.showModal(),
 ): void {
   currentPick = pick;

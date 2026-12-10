@@ -1,4 +1,6 @@
 import type { FightGame } from '../game/game.ts';
+import type { CharacterData } from '../data/types.ts';
+import { avatarFallbackChain } from '../data/skins.ts';
 import { skillsOf } from '../game/fighter.ts';
 import { assetUrl, assignFirst } from '../assets/loader.ts';
 import { musicLatency, stagePause, stagePosition, stageTake } from '../audio/bgm.ts';
@@ -52,7 +54,7 @@ export function musouHud(g: FightGame, m: MusouDirector): void {
   setText($('score1'), lastKillsText);
   const av1 = $('hud-avatar1') as HTMLImageElement;
   if (av1.hidden) av1.hidden = false;
-  face(av1, p1.data.id);
+  face(av1, p1.data);
   const st = p1.hp <= 0 ? 'ko' : p1.hp <= p1.data.hp / 4 ? 'low' : '';
   if ((av1.dataset.state ?? '') !== st) av1.dataset.state = st;
   setW($('hp1'), p1.hp / p1.data.hp * 100);
@@ -77,7 +79,7 @@ export function musouHud(g: FightGame, m: MusouDirector): void {
     setText($('score2'), 'BOSS');
     const av2 = $('hud-avatar2') as HTMLImageElement;
     if (av2.hidden) av2.hidden = false;
-    face(av2, boss.data.id);
+    face(av2, boss.data);
     setW($('hp2'), boss.hp / boss.data.hp * 100);
     setText($('health2'), '');
     setW($('mp2'), boss.energy / boss.energyMax * 100);
@@ -133,10 +135,10 @@ export function clearMusouHud(): void {
   clearTimeout(gotTimer);
 }
 
-function face(img: HTMLImageElement, id: string): void {
-  const logical = `/avatars/${id}.png`;
-  const src = assetUrl(logical);
-  if (img.dataset.src !== src) { img.dataset.src = src; assignFirst(img, [logical, '/avatars/placeholder.png']); }
+function face(img: HTMLImageElement, data: Pick<CharacterData, 'id' | 'avatar' | 'skin'>): void {
+  const chain = avatarFallbackChain(data);
+  const src = assetUrl(chain[0]);
+  if (img.dataset.src !== src) { img.dataset.src = src; assignFirst(img, chain); }
 }
 
 /* ---- 强化卡 ---- */

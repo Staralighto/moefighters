@@ -4,6 +4,7 @@
 
 import { reducedMotion } from './motion.ts';
 import { ROSTER_BY_ID } from '../data/characters.ts';
+import { avatarFallbackChain } from '../data/skins.ts';
 import type { CharacterData } from '../data/types.ts';
 import type { MatchReport, ReportFighter } from '../game/report.ts';
 import { assignFirst, loadImage } from '../assets/loader.ts';
@@ -22,11 +23,12 @@ const avatarSrc = new Map<string, string>();
 /** 开局时调用：头像下载并解码，海报字预取结算用字。结算时直接上图，不等网络。 */
 export function preloadReport(chars: readonly CharacterData[]): void {
   for (const c of chars) {
-    if (avatarSrc.has(c.id)) continue;
-    const logical = `/avatars/${c.id}.png`;
-    void loadImage(logical)
-      .catch(() => loadImage('/avatars/placeholder.png'))
-      .then(im => { avatarSrc.set(c.id, im.src); return im.decode?.(); })
+    const chain = avatarFallbackChain(c);
+    const key = chain[0];
+    if (avatarSrc.has(key)) continue;
+    const tryAt = (i: number): Promise<HTMLImageElement> => loadImage(chain[i]).catch(err => (i + 1 < chain.length ? tryAt(i + 1) : Promise.reject(err)));
+    void tryAt(0)
+      .then(im => { avatarSrc.set(key, im.src); return im.decode?.(); })
       .catch(() => {});
   }
   try { void document.fonts?.load(`900 20px "MF Poster"`, GLYPHS).catch(() => {}); } catch { /* 老内核没有 FontFaceSet */ }
@@ -86,7 +88,7 @@ function sealSVG(seal: MatchReport['seal'], win: boolean | null): string {
 }
 
 function sideHTML(list: readonly ReportFighter[], lead: boolean, hp: number, tag: string, endMark = '终演'): string {
-  const avs = list.map(f => `<span class="rp-av"><img alt="" data-id="${esc(f.id)}" width="196" height="196" decoding="async"></span>`).join('');
+  const avs = list.map(f => `<span class="rp-av"><img alt="" data-id="${esc(f.id)}"${f.skin ? ` data-skin="${esc(f.skin)}"` : ''} width="196" height="196" decoding="async"></span>`).join('');
   const names = list.map(f => esc(charOf(f.id)?.name ?? f.id)).join(' · ');
   const ribbon = tag ? `<span class="rp-ribbon${tag === '无伤' ? ' is-cool' : ''}">${esc(tag)}</span>` : '';
   const mark = lead || !list.length ? '' : `<span class="rp-endmark">${endMark}</span>`;
@@ -171,10 +173,10 @@ export function showReport(host: HTMLElement, r: MatchReport): void {
     </div>`;
 
   for (const img of card.querySelectorAll<HTMLImageElement>('img[data-id]')) {
-    const id = img.dataset.id!;
-    const ready = avatarSrc.get(id);
+    const chain = avatarFallbackChain(img.dataset.id!, img.dataset.skin);
+    const ready = avatarSrc.get(chain[0]);
     if (ready) img.src = ready;
-    else assignFirst(img, [`/avatars/${id}.png`, '/avatars/placeholder.png']);
+    else assignFirst(img, chain);
   }
 
   host.replaceChildren(card);

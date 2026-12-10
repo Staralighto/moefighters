@@ -14,7 +14,7 @@ export function buildMusouReport(g: FightGame, m: MusouDirector): MatchReport {
     win: clear,
     seal: 'musou',
     stage: m.played.map(s => s.title).join(' → '),
-    winners: [{ id: lead.data.id, hp: 0 }],
+    winners: [{ id: lead.data.id, hp: 0, ...(lead.data.skin ? { skin: lead.data.skin } : {}) }],
     losers: foes.map(id => ({ id, hp: 0 })),
     winHp: 0,
     loseHp: 0,

@@ -1,4 +1,5 @@
 import { PLAYABLE, PLAYABLE_BY_ID, PUBLIC_ROSTER, ROSTER_BY_ID, bandMembers, guestsFor } from './data/characters.ts';
+import { applySkin, portraitKey } from './data/skins.ts';
 import { STAGES } from './data/stages.ts';
 import type { CharacterData, StageData } from './data/types.ts';
 import type { FightGame } from './game/game.ts';
@@ -58,13 +59,15 @@ import { bindAppHeight } from './ui/appHeight.ts';
 import { bindBrowse } from './ui/browse.ts';
 import { bindMusicPage, ORDER_ICONS } from './ui/musicPage.ts';
 import { bindTasksPage } from './ui/tasksPage.ts';
-import { applyHudFrame, bindLooks, finaleOwned } from './shop/state.ts';
+import { applyHudFrame, bindLooks, dressCharacter, finaleOwned } from './shop/state.ts';
+import { onInventory } from './save/inventory.ts';
 import { setRewardOpener } from './ui/reward.ts';
 import { bindShopPage } from './ui/shopPage.ts';
 import { bindLockerPage } from './ui/lockerPage.ts';
 import { bindFramePreview, setFramePreviewOpener } from './ui/framePreview.ts';
 import { bindFinalePreview, setFinalePreviewHooks } from './ui/finalePreview.ts';
-import { bindItemPreview, setItemPreviewOpener } from './ui/itemPreview.ts';
+import { bindItemPreview, setItemPreviewContext, setItemPreviewOpener } from './ui/itemPreview.ts';
+import { bindFollowDialog, setFollowDialogOpener } from './ui/followClaim.ts';
 import { toast } from './ui/toast.ts';
 import { Rng } from './net/lock.ts';
 import { progressLine, refreshStoryMap, selectStage, setStoryPlay, setStoryRules, storyPage, storyRulesHtml } from './story/map.ts';
@@ -323,10 +326,12 @@ mountSegThumbs($('selection'));
 }
 let pendingLink: Link | null = null;
 bindOnline(() => select.onlinePick(), (role, hostChar, guestChar, stageId, link, plan: NetPlan) => {
-  const host = PLAYABLE_BY_ID.get(hostChar);
-  const guest = PLAYABLE_BY_ID.get(guestChar);
+  const hostBase = PLAYABLE_BY_ID.get(hostChar);
+  const guestBase = PLAYABLE_BY_ID.get(guestChar);
   const stage = STAGES.find(s => s.id === stageId);
-  if (!host || !guest || !stage || (!select.showsHidden && (role === 'host' ? host : guest).hidden)) { link.close(); return; }
+  if (!hostBase || !guestBase || !stage || (!select.showsHidden && (role === 'host' ? hostBase : guestBase).hidden)) { link.close(); return; }
+  const host = applySkin(hostBase, plan.hostSkin);
+  const guest = applySkin(guestBase, plan.guestSkin);
   pendingLink = link;
   void startGame({
     characters: [host, guest],
@@ -339,7 +344,7 @@ bindOnline(() => select.onlinePick(), (role, hostChar, guestChar, stageId, link,
     lock: plan.mode === 'lock' ? { seed: plan.seed } : undefined,
     ultCut: plan.cut === true,
   });
-}, on => select.setNetLocked(on), (charId, codename) => select.setOnlinePeer(charId, codename), openDialog);
+}, on => select.setNetLocked(on), (charId, codename, skinId) => select.setOnlinePeer(charId, codename, skinId), openDialog);
 {
   const idles = portraitOf(select.cast());
   const stageSrc = select.stage.image && select.liteStage ? stageThumbSrc(select.stage.image) : select.stage.image;
@@ -642,7 +647,7 @@ async function startGame(setup: MatchSetup): Promise<void> {
   // previewViews covers the whole roster: a 诗超绊 bandmate borrows their sheets mid-match.
   renderer = new render.Renderer($('game') as HTMLCanvasElement, previewViews, setup.stage, images);
   // 报幕模式不需要立绘，不预先烘焙。
-  resetUltCut(ultCut ? setup.characters.map(c => ({ id: c.id, color: c.color })) : []);
+  resetUltCut(ultCut ? setup.characters.map(c => ({ id: c.id, color: c.color, portrait: portraitKey(c) })) : []);
   // 跟随镜头拉远时，画布外面垫的是同一张场景图（CSS 背景），不是黑边。
   const art = setup.stage.image ? images.get(setup.stage.image)?.src || setup.stage.image : '';
   if (art) $('arena').style.setProperty('--stage-art', cssUrl(art));
@@ -665,7 +670,7 @@ function startChallengeStage(): void {
   if (!challenge) return;
   if (!select.showsHidden && challenge.char.hidden) { restBack(); return; }
   writeRun(challenge.kind, challenge);
-  void startGame(stageSetup(challenge.kind, challenge.char, challenge.picks, challenge.stage, challenge.enemies, select.resolveStage()));
+  void startGame(stageSetup(challenge.kind, dressCharacter(challenge.char), challenge.picks, challenge.stage, challenge.enemies.map(e => dressCharacter(e)), select.resolveStage()));
 }
 
 /** A saved stage with a card already picked resumes directly. */
@@ -675,7 +680,7 @@ function openChallengeStage(): void {
   if (!select.showsHidden && run.char.hidden) { restBack(); return; }
   if (run.armed) { startChallengeStage(); return; }
   writeRun(run.kind, run);
-  showBuffPicker(run.stage, run.enemies, previewViews, run.picks, cardId => {
+  showBuffPicker(run.stage, run.enemies.map(e => dressCharacter(e)), previewViews, run.picks, cardId => {
     if (challenge !== run) return;
     if (!select.showsHidden && run.char.hidden) { restBack(); return; }
     run.picks.push(cardId);
@@ -1621,7 +1626,7 @@ bindMusou({
     const band = char.bands?.[0];
     const mates = band ? bandMembers(band, char.id) : [];
     const guest = mates.length ? mates[Math.floor(Math.random() * mates.length)].id : undefined;
-    const cast = [char, ...bosses.map(id => ROSTER_BY_ID.get(id)!), ...(guest ? [ROSTER_BY_ID.get(guest)!] : [])].filter(Boolean);
+    const cast = [dressCharacter(char), ...bosses.map(id => ROSTER_BY_ID.get(id)!), ...(guest ? [ROSTER_BY_ID.get(guest)!] : [])].filter(Boolean);
     void startGame({
       characters: cast,
       mode: 'musou',
@@ -1651,13 +1656,17 @@ bindFramePreview();
 setFinalePreviewHooks(openDialog, k => { sfx.unlock(); sfx.play(k); }, () => sfx.preloadFinale());
 bindFinalePreview();
 setItemPreviewOpener(openDialog);
+setItemPreviewContext(images, previewViews);
 bindItemPreview();
+setFollowDialogOpener(openDialog);
+bindFollowDialog();
 bindShopPage(openDialog);
 bindLockerPage(openStamps);
 setNavStamps(openStamps);
 /* 横屏手机的首页是大厅。 */
 setNavHome(go => lobbyMode() ? openQuit('回到大厅？', '', '回到大厅', '留在这里', go) : openQuit('返回首页？', '', '返回首页', '留在这里', go));
 bindLooks();
+onInventory(() => select.syncSkins());
 /* 音乐库、自然播完换曲都会走这里：顶栏曲名、音量条、开打换曲开关跟着更新。 */
 onMusicChange(() => {
   ($('music-volume') as HTMLInputElement).value = String(Math.round(musicVolume() * 100));

@@ -16,6 +16,11 @@ import { forceReducedMotion } from './motion.ts';
 import { forceLoadMs } from './loadGate.ts';
 import { play as playUlt } from './ultCut.ts';
 import { setLobbyPref, type LobbyPref } from './mobile.ts';
+import { CHAR_SKINS, skinItemId } from '../data/skins.ts';
+import { grant, revoke } from '../save/inventory.ts';
+import { clearFollowVerified, equippedSkinId, has, hasFollowVerified } from '../shop/state.ts';
+import { resetFollowSkins } from './followClaim.ts';
+import { SIM_ENVS, SIM_LABEL, setSimEnv, simEnv, type SimEnv } from './toySdk.ts';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -90,6 +95,53 @@ function geometry(): Record<string, unknown> {
   };
 }
 
+const SKIN_HELP = `__mf.skins 皮肤调试命令
+  list()                 全部角色皮肤：拥有、装备、价格、关注领取、已验证标记
+  env(v?)                模拟关注环境：${SIM_ENVS.map(v => `'${v}' ${SIM_LABEL[v]}`).join('，')}；env(null) 用真实环境
+  grant(id) / revoke(id) 解锁 / 收回皮肤（id 支持 'anon-christmas' 或 'skin:anon-christmas'）
+  clearFollow()          清除关注验证复用标记
+  reset()                收回全部角色皮肤并清除关注验证标记
+  手机上：网址加 ?skinenv=not 等，或打开仓库 / 商店用顶部 DEV 调试条`;
+
+const normSkinId = (id: string) => (id.startsWith('skin:') ? id : skinItemId(id));
+
+const skins = {
+  help() { console.log(SKIN_HELP); },
+  list() {
+    console.table(CHAR_SKINS.map(s => {
+      const id = skinItemId(s.id);
+      return {
+        id: s.id, 角色: s.char, 名字: s.name, 售价: s.price ?? '-', 关注领取: !!s.followAuthor,
+        拥有: has(id), 装备中: equippedSkinId(s.char) === s.id, 关注已验证: hasFollowVerified(),
+      };
+    }));
+  },
+  env(v?: SimEnv | null) {
+    if (v !== undefined) setSimEnv(v);
+    const cur = simEnv();
+    console.log(`[__mf] 关注环境：${cur ? `模拟 ${SIM_LABEL[cur]}` : '真实环境'}`);
+  },
+  grant(id: string) {
+    const full = normSkinId(id);
+    if (!CHAR_SKINS.some(s => skinItemId(s.id) === full)) { console.warn(`[__mf] 没有这套皮肤：${id}`); return; }
+    grant(full);
+    console.log(`[__mf] 已解锁 ${full}`);
+  },
+  revoke(id: string) {
+    const full = normSkinId(id);
+    revoke(full);
+    console.log(`[__mf] 已收回 ${full}`);
+  },
+  clearFollow() {
+    clearFollowVerified();
+    console.log('[__mf] 已清除关注验证标记');
+  },
+  reset() {
+    resetFollowSkins();
+    console.log('[__mf] 已重置全部角色皮肤与关注验证标记');
+  },
+};
+
 const w = window as unknown as { __mf?: Record<string, unknown> };
 w.__mf = Object.assign(w.__mf ?? {}, {
   go, back: () => go(null), settle, scan, geometry,
@@ -97,4 +149,5 @@ w.__mf = Object.assign(w.__mf ?? {}, {
   load: (ms: number | null) => forceLoadMs(ms),
   ult: (side: 'l' | 'r' = 'l') => playUlt('sakiko', '血月的奏鸣', '#7799cc', side),
   lobby: (v: LobbyPref) => setLobbyPref(v),
+  skins,
 });

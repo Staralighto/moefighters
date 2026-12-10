@@ -1,10 +1,13 @@
 import type { CharacterData } from '../data/types.ts';
+import { CHAR_SKINS, applySkinDef, viewKey, viewOf } from '../data/skins.ts';
 import type { Fighter } from '../game/fighter.ts';
 import type { ImageCache } from '../assets/loader.ts';
 import { GeometryView } from './geometryView.ts';
 import { SpriteView } from './spriteView.ts';
 
 /* A view turns a Fighter's combat state into pixels. The game never sees this interface. */
+
+export { viewKey, viewOf };
 
 /** A frozen afterimage pose: the exact cell (and facing) a ghost was stamped with, drawn
  *  instead of the fighter's live state so the silhouette trails a past frame. */
@@ -35,5 +38,13 @@ export function createView(data: CharacterData, images: ImageCache): FighterView
 }
 
 export function createViews(characters: CharacterData[], images: ImageCache): Map<string, FighterView> {
-  return new Map(characters.map(c => [c.id, createView(c, images)]));
+  const byId = new Map(characters.map(c => [c.id, c]));
+  const map = new Map<string, FighterView>(characters.map(c => [c.id, createView(c, images)]));
+  for (const skin of CHAR_SKINS) {
+    const base = byId.get(skin.char);
+    if (!base) continue;
+    const dressed = applySkinDef(base, skin);
+    map.set(viewKey(dressed), createView(dressed, images));
+  }
+  return map;
 }

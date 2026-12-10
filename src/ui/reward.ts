@@ -5,10 +5,11 @@
    4. 「收下」出现。动画途中点任意处直接跳到最终画面。 */
 
 import { reducedMotion } from './motion.ts';
-import { itemKind, itemName, itemPreviewHTML } from './items.ts';
+import { itemKind, itemName, itemSkinChar, rewardPreviewHTML } from './items.ts';
 import { buzz, cue } from './mobile.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
 const reduced = reducedMotion;
 const SHARD = '<svg viewBox="0 0 256 256" aria-hidden="true"><use href="#i-shard"/></svg>';
 
@@ -28,8 +29,15 @@ export function showReward(r: RewardShow): Promise<void> {
   const ok = dialog.querySelector<HTMLButtonElement>('.rw-ok')!;
   dialog.style.setProperty('--rw', r.color ?? 'var(--brand)');
   dialog.querySelector('.rw-kicker')!.textContent = r.title ?? 'REWARD';
-  items.innerHTML = r.items.map((id, i) => `<figure class="rw-card" style="--i:${i}"><div class="rw-flip"><div class="rw-back"><i></i></div><div class="rw-face">${itemPreviewHTML(id)}</div></div><figcaption><small>${itemKind(id)}</small>${itemName(id)}</figcaption></figure>`).join('');
+  items.innerHTML = r.items.map((id, i) => {
+    const who = itemSkinChar(id);
+    const caption = who ? `${esc(itemName(id))}<small>${esc(who)}</small>` : `<small>${esc(itemKind(id))}</small>${esc(itemName(id))}`;
+    return `<figure class="rw-card" style="--i:${i}"><div class="rw-flip"><div class="rw-back"><i></i></div><div class="rw-face">${rewardPreviewHTML(id)}</div></div><figcaption>${caption}</figcaption></figure>`;
+  }).join('');
   items.hidden = !r.items.length;
+  const noShards = r.shards <= 0 && r.items.length > 0;
+  total.parentElement!.hidden = noShards;
+  dialog.querySelector<HTMLElement>('.rw-sub')!.hidden = noShards;
   fly.innerHTML = '';
   total.textContent = '+0';
   dialog.classList.remove('rw-done', 'rw-open', 'rw-landed');

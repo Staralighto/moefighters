@@ -7,9 +7,11 @@
    竖屏没有大厅，选人页仍是一整页滚动；横竖屏切换时按看到的位置互相映射（作战 / 场景 / 招式 ↔ 对应的那一段）。 */
 
 import type { CharacterData } from '../data/types.ts';
+import { avatarFallbackChain } from '../data/skins.ts';
 import type { SelectScreen } from './select.ts';
 import { assignFirst, applyImageUrl, stageThumbSrc } from '../assets/loader.ts';
 import { itemsOf } from '../shop/catalog.ts';
+import { dressCharacter } from '../shop/state.ts';
 import { owns } from '../save/inventory.ts';
 import { closeHub, hubOpen, openHub, registerHubPage, setPrepMeta, type HubId, type HubPage } from './hub.ts';
 import { lobbyMode, onPhoneLayout, phoneLayout } from './mobile.ts';
@@ -28,10 +30,12 @@ const root = document.documentElement;
 const GIFT = ['finale:sakiko', 'finale:anon'];
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const face = (img: HTMLImageElement, c: CharacterData | undefined) => {
-  if (!c || img.dataset.cid === c.id) return;
-  img.dataset.cid = c.id;
+  if (!c) return;
+  const chain = avatarFallbackChain(dressCharacter(c));
+  if (img.dataset.faceSrc === chain[0]) return;
+  img.dataset.faceSrc = chain[0];
   img.alt = c.name;
-  assignFirst(img, [`/avatars/${c.id}.png`, '/avatars/placeholder.png']);
+  assignFirst(img, chain);
 };
 
 let select: SelectScreen;

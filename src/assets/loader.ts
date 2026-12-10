@@ -55,7 +55,7 @@ export function portraitSrc(common: string): string {
   if (common.endsWith('/idle.png') || common.endsWith('-idle.png')) return common;
   if (common.endsWith('/common.png')) return common.replace(/\/common\.png$/, '/idle.png');
   if (common.endsWith('/special.png') || common.endsWith('-special.png') || common.endsWith('/frenzy.png')) return common;
-  if (/^\/sprites\/[a-z0-9-]+\/[a-z0-9-]+\.png$/.test(common)) return common.replace(/\.png$/, '-idle.png');
+  if (/^\/sprites\/(?:[a-z0-9-]+\/)+[a-z0-9-]+\.png$/.test(common)) return common.replace(/\.png$/, '-idle.png');
   return common;
 }
 

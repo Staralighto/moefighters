@@ -1,10 +1,12 @@
 import { assignFirst, loadInto, portraitSrc, type ImageCache } from '../assets/loader.ts';
 import { PUBLIC_ROSTER } from '../data/characters.ts';
 import { shortName } from '../data/shortNames.ts';
+import { avatarFallbackChain, viewOf } from '../data/skins.ts';
 import type { CharacterData } from '../data/types.ts';
 import { advanceAnim } from '../game/animState.ts';
 import { previewFighter, type Fighter } from '../game/fighter.ts';
 import type { FighterView } from '../render/view.ts';
+import { dressCharacter } from '../shop/state.ts';
 import { fitCanvasCached } from '../ui/canvasFit.ts';
 import type { HubPage } from '../ui/hub.ts';
 import { reducedMotion } from '../ui/motion.ts';
@@ -48,7 +50,7 @@ function currentRoster(): readonly CharacterData[] {
 
 function pickedChar(): CharacterData {
   const list = currentRoster();
-  return list.find(c => c.id === selectedCharId) ?? list[0];
+  return dressCharacter(list.find(c => c.id === selectedCharId) ?? list[0]);
 }
 
 function q<T extends HTMLElement>(id: string): T {
@@ -146,9 +148,15 @@ function renderRoster(): void {
 
 function watchRosterFaces(): void {
   const cards = q('musou-roster').querySelectorAll<HTMLButtonElement>('button.character');
+  const byId = new Map(currentRoster().map(c => [c.id, c]));
   const load = (btn: HTMLButtonElement) => {
     const img = btn.querySelector<HTMLImageElement>('img')!;
-    if (!img.dataset.imgGen) assignFirst(img, [`/avatars/${btn.dataset.cid}.png`, '/avatars/placeholder.png']);
+    const base = byId.get(btn.dataset.cid ?? '');
+    const chain = base ? avatarFallbackChain(dressCharacter(base)) : [`/avatars/${btn.dataset.cid}.png`, '/avatars/placeholder.png'];
+    if (img.dataset.faceSrc !== chain[0]) {
+      img.dataset.faceSrc = chain[0];
+      assignFirst(img, chain);
+    }
   };
   if (typeof IntersectionObserver === 'undefined') { cards.forEach(load); return; }
   faceObserver = new IntersectionObserver((entries, observer) => {
@@ -158,7 +166,9 @@ function watchRosterFaces(): void {
     }
   }, { rootMargin: '120px' });
   cards.forEach(btn => {
-    if (!btn.querySelector<HTMLImageElement>('img')!.dataset.imgGen) faceObserver!.observe(btn);
+    const base = byId.get(btn.dataset.cid ?? '');
+    const want = base ? avatarFallbackChain(dressCharacter(base))[0] : '';
+    if (btn.querySelector<HTMLImageElement>('img')!.dataset.faceSrc !== want) faceObserver!.observe(btn);
   });
 }
 
@@ -222,7 +232,7 @@ function drawPreviewFrame(now: number): void {
   if (pCtx && k !== null && previewDummy && hooks) {
     if (!reduced) advanceAnim(previewDummy, dt);
     pCtx.clearRect(0, 0, pCv.width, pCv.height);
-    const view = hooks.views.get(previewDummy.data.id);
+    const view = viewOf(hooks.views, previewDummy.data);
     if (view) {
       const scale = 1.38;
       pCtx.save();

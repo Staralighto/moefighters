@@ -5,6 +5,7 @@
 
 import { ALBUMS } from '../tasks/defs.ts';
 import { PUBLIC_ROSTER } from '../data/characters.ts';
+import { CHAR_SKINS, skinItemId } from '../data/skins.ts';
 import { STAGES } from '../data/stages.ts';
 import { SKINS } from '../theme/skins.ts';
 
@@ -15,6 +16,8 @@ export interface ItemDef {
   kind: Kind;
   name: string;
   price?: number;
+  /** 支持在 B 站 Toy 环境下关注作者免费领取（验证一次后同类均可点领）。 */
+  followAuthor?: boolean;
   /** 不卖的东西从哪来，仓库里写给玩家看。 */
   source?: string;
   base?: boolean;
@@ -84,6 +87,8 @@ export const ITEMS: readonly ItemDef[] = [
   /* 新舞台：StageData.item 指向这里的 id 时，未拥有就不出现在选人页。 */
   ...STAGES.filter(s => s.item).map(s => ({ id: s.item!, kind: 'stage' as const, name: s.name, price: 150, art: s.image })),
   ...PUBLIC_ROSTER.filter(c => c.finale).map(c => ({ id: `finale:${c.id}`, kind: 'finale' as const, name: c.name, price: 500, char: c.id, art: c.finale!.art, focus: c.finale!.focus })),
+  /* 角色皮肤：在 src/data/skins.ts 的 CHAR_SKINS 登记后自动上架/入库。 */
+  ...CHAR_SKINS.map(s => ({ id: skinItemId(s.id), kind: 'skin' as const, name: s.name, price: s.price, followAuthor: s.followAuthor, source: s.source, char: s.char, art: s.art, focus: s.focus })),
 ];
 
 export const ITEM_BY_ID: ReadonlyMap<string, ItemDef> = new Map(ITEMS.map(i => [i.id, i]));

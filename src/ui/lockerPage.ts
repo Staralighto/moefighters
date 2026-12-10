@@ -4,7 +4,7 @@
 
 import { FADE_OUT_MS, fadeIn, reducedMotion } from './motion.ts';
 import { ITEM_BY_ID, KINDS, itemsOf, slotOf, type ItemDef, type Kind } from '../shop/catalog.ts';
-import { current, has, wear } from '../shop/state.ts';
+import { current, has, unwear, wear } from '../shop/state.ts';
 import { onInventory } from '../save/inventory.ts';
 import { registerLayer } from './layerBack.ts';
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
@@ -20,6 +20,8 @@ import { setBrowse } from './browse.ts';
 import { setTasksAlbum } from './tasksPage.ts';
 import { itemPreviewHTML } from './items.ts';
 import { SHARD } from './merch.ts';
+import { followActionState, mountSkinDevBar, triggerFollowClaim } from './followClaim.ts';
+import { onClaimEnv, probeClaimEnv } from './toySdk.ts';
 
 let root: HTMLElement | null = null;
 /** 一个分类超过这么多件，手机上改用小方格总览（像原神 / 明日方舟的背包）；以内仍是大卡片。 */
@@ -46,12 +48,16 @@ function stateOf(it: ItemDef): Parameters<typeof cardHTML>[1] {
       owned: false,
       note: it.price != null ? `商店 · ${it.price} 星之碎片` : it.source ?? '暂未开放获取',
       action: it.price != null ? { label: '去商店', act: 'shop' } : it.source?.startsWith('任务') ? { label: '去任务', act: 'tasks' } : null,
+      extra: it.followAuthor ? followActionState() : null,
     };
   }
   if (!slot) return { owned: true, worn: false, note: it.kind === 'finale' ? '已解锁 · 用必杀终结对手时播放' : '已解锁', action: null };
   const worn = current(it.kind, slotOf(it))?.id === it.id;
-  /* 「使用中」已经有角标，不再放一颗灰掉的同名按钮。 */
-  return { owned: true, worn, note: it.base ? '默认款' : undefined, action: worn ? null : { label: '使用', act: 'wear' } };
+  /* 「使用中」已经有角标，不再放一颗灰掉的同名按钮；皮肤没有单独「默认款」卡片，使用中提供「卸下」切回原皮。 */
+  const action = worn
+    ? (it.kind === 'skin' && !it.base ? { label: '卸下', act: 'unwear' } : null)
+    : { label: '使用', act: 'wear' };
+  return { owned: true, worn, note: it.base ? '默认款' : undefined, action };
 }
 
 function* paint(instant = false): Generator<void> {
@@ -114,7 +120,7 @@ function openItem(id: string): void {
   const it = ITEM_BY_ID.get(id);
   if (!it) return;
   setBrowse(order.map(i => i.id), id, openItem);
-  openerOf(it)(it.id, () => stateOf(it), what => act(what, it.id));
+  openerOf(it)(it.id, () => stateOf(it), (what, btn, refresh) => act(what, it.id, btn, refresh));
 }
 
 /* ---- 小方格：格子只有预览和状态标记（未拥有压暗 + 小锁，使用中左上角小勾，选中描粉边），不放字。
@@ -216,21 +222,30 @@ function paintDetail(it: ItemDef): void {
   const from = it.base ? '默认款' : it.price != null ? '商店' : it.source ?? '暂未开放';
   /* 状态小标签只写有信息量的：使用中 / 已拥有 / 价格。「未获得」和「去任务」按钮、小锁是一回事，不写，把宽度让给来源名。 */
   const chip = s.worn ? '使用中' : s.owned ? '已拥有' : it.price != null ? `${SHARD}${it.price}` : '';
-  const arrow = a && a.act !== 'wear' ? '<svg class="btn-icon" viewBox="0 0 256 256" aria-hidden="true"><use href="#i-caret-right"/></svg>' : '';
+  const arrow = a && (a.act === 'shop' || a.act === 'tasks') ? '<svg class="btn-icon" viewBox="0 0 256 256" aria-hidden="true"><use href="#i-caret-right"/></svg>' : '';
   const btn = a ? `<button type="button" class="lk-pop-go${a.act === 'wear' ? ' set-primary' : ''}" data-act="${a.act}"${a.act === 'wear' ? ' data-cue="confirm"' : ''}${a.disabled ? ' disabled' : ''}>${esc(a.label)}${arrow}</button>` : '';
+  const extra = s.extra
+    ? `<button type="button" class="lk-pop-go lk-pop-extra${s.extra.primary ? ' set-primary' : ''}" data-act="${s.extra.act}" data-cue="none"${s.extra.softDisabled ? ' aria-disabled="true"' : s.extra.disabled ? ' disabled' : ''}>${esc(s.extra.label)}</button>`
+    : '';
   box.innerHTML = `<span class="lk-pop-tile" aria-hidden="true">${itemPreviewHTML(it.id)}</span>`
     + `<div class="lk-pop-head"><b class="lk-pop-name">${esc(it.name)}</b><button type="button" class="lk-pop-peek" aria-label="看效果"><svg class="btn-icon" viewBox="0 0 256 256" aria-hidden="true"><use href="#${it.kind === 'finale' ? 'i-play' : 'i-eye'}"/></svg></button></div>`
     + `<p class="lk-pop-desc">${esc(HINTS[it.kind] ?? '')}</p>`
     + '<p class="lk-pop-sec"><small>获得方式</small></p>'
-    + `<div class="lk-pop-row"><span class="lk-pop-from">${esc(from)}</span>${chip ? `<em class="lk-pop-chip" data-state="${s.worn ? 'worn' : s.owned ? 'own' : 'none'}">${chip}</em>` : ''}${btn}</div>`;
+    + `<div class="lk-pop-row"><span class="lk-pop-from">${esc(from)}</span>${chip ? `<em class="lk-pop-chip" data-state="${s.worn ? 'worn' : s.owned ? 'own' : 'none'}">${chip}</em>` : ''}${btn}</div>`
+    + (extra ? `<div class="lk-pop-row lk-pop-row-extra">${extra}</div>` : '');
   box.querySelector<HTMLButtonElement>('.lk-pop-peek')!.onclick = () => openItem(it.id);
-  const b = box.querySelector<HTMLButtonElement>('[data-act]');
-  if (b) b.onclick = () => act(b.dataset.act!, it.id);
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-act]')) {
+    b.onclick = () => act(b.dataset.act!, it.id, b);
+  }
 }
 
-function act(what: string, id: string): void {
-  const it = itemsOf(kind).find(i => i.id === id);
+function act(what: string, id: string, trigger?: HTMLElement | null, refresh?: () => void): void {
+  const it = itemsOf(kind).find(i => i.id === id) ?? ITEM_BY_ID.get(id);
   if (!it) return;
+  if (what === 'follow') {
+    void triggerFollowClaim(id, trigger, refresh);
+    return;
+  }
   if (what === 'wear') {
     const go = () => {
       wear(it); // 存档通知同步更新正在显示的仓库。
@@ -239,6 +254,8 @@ function act(what: string, id: string): void {
     const vt = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition;
     if (it.kind === 'theme' && vt && !reducedMotion()) vt.call(document, go);
     else go();
+  } else if (what === 'unwear') {
+    unwear(it);
   } else if (what === 'shop') {
     setShopTab(it.kind, it.id);
     openHub('shop', root?.querySelector<HTMLElement>(`.mc[data-id="${CSS.escape(id)}"] .mc-btn`));
@@ -275,11 +292,12 @@ function mount(host: HTMLElement): void {
   <ul class="lk-tiles" aria-label="物品"></ul>
   <aside class="lk-detail" aria-live="polite"></aside>
 </div>`;
+  mountSkinDevBar(host.querySelector<HTMLElement>('.lk')!);
   bindTabs(host, k => { if (kind !== k) { kind = k; closePop(); repaint(); } });
   host.querySelector<HTMLElement>('.mc-grid')!.onclick = e => {
     if (!(e.target instanceof Element)) return;
     const action = e.target.closest<HTMLElement>('[data-act]');
-    if (action) act(action.dataset.act!, action.dataset.id!);
+    if (action) act(action.dataset.act!, action.dataset.id!, action);
     else {
       const item = e.target.closest('.mc-art')?.closest<HTMLElement>('.mc[data-id]');
       if (item) openItem(item.dataset.id!);
@@ -327,6 +345,7 @@ export function bindLockerPage(stamps: () => void): void {
     title: '仓库', en: 'MY LOCKER', mount,
     loading: { line: '储物柜开锁中', en: 'UNLOCKING LOCKER' },
     *enter() {
+      void probeClaimEnv();
       preparing = true;
       do {
         invalidated = false;
@@ -346,6 +365,7 @@ export function bindLockerPage(stamps: () => void): void {
     else repaint(true);
   };
   onInventory(() => { rendered = null; refresh(); });
+  onClaimEnv(() => { rendered = null; refresh(); });
   /* 转屏：小方格 / 大卡片、右栏详情 / 弹抽屉跟着版式换。 */
   onPhoneLayout(refresh);
 }

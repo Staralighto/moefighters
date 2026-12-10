@@ -23,7 +23,7 @@ export function setFramePreviewOpener(fn: (d: HTMLDialogElement) => void): void 
 
 let faces: [string, string] = ['', ''];
 
-function player(n: 1 | 2, who: string, hp: number, mp: number): string {
+function player(n: 1 | 2, who: string, hp: number, mp: number, skinId?: string | null): string {
   const c = PUBLIC_ROSTER.find(x => x.id === who);
   const name = esc(c?.name ?? '');
   const dots = n === 1 ? '●○' : '○○';
@@ -31,18 +31,23 @@ function player(n: 1 | 2, who: string, hp: number, mp: number): string {
   return `<div class="hud-player${n === 2 ? ' second' : ''}">${head}`
     + `<div class="health" style="--guard:${n === 1 ? .8 : .45}"><span style="width:${hp}%"></span></div><small></small>`
     + `<div class="energy${mp >= 100 ? ' full' : ''}"><span style="width:${mp}%"></span></div>`
-    + `${avatarImg(who, 'class="hud-avatar" width="96" height="96" decoding="async"')}</div>`;
+    + `${avatarImg(who, 'class="hud-avatar" width="96" height="96" decoding="async"', skinId)}</div>`;
 }
 
 /** 往一块画面里画 HUD 并套上头像框。scene 里要有一个 .hud.faces；尺寸由调用方用 sizeHudScene 跟着。 */
-export function paintHudScene(scene: HTMLElement, id: string, who: [string, string] = defaultFaces(id)): void {
+export function paintHudScene(
+  scene: HTMLElement,
+  id: string,
+  who: [string, string] = defaultFaces(id),
+  skins?: readonly [string | null | undefined, string | null | undefined],
+): void {
   const item = ITEM_BY_ID.get(id);
   const hud = scene.querySelector<HTMLElement>('.hud')!;
   const faces = who;
-  hud.innerHTML = `<div class="hud-side">${player(1, faces[0], 72, 100)}</div>`
+  hud.innerHTML = `<div class="hud-side">${player(1, faces[0], 72, 100, skins?.[0])}</div>`
     + '<div class="timer"><small>ROUND 2</small><b>47</b></div>'
-    + `<div class="hud-side">${player(2, faces[1], 38, 50)}</div>`;
-  if (!item || item.base) { delete hud.dataset.frame; hud.style.removeProperty('--fr'); }
+    + `<div class="hud-side">${player(2, faces[1], 38, 50, skins?.[1])}</div>`;
+  if (!item || item.base) { delete hud.dataset.frame; hud.style.removeProperty('--fr'); hud.style.removeProperty('--frimg'); }
   else { const key = id.split(':')[1]; hud.dataset.frame = key; hud.style.setProperty('--fr', item.color ?? 'var(--gold)'); hud.style.setProperty('--frimg', frameArt(key)); }
 }
 

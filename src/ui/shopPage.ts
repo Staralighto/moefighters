@@ -8,6 +8,7 @@
    第一次进商店先弹「首场赠礼」：在祥子和爱音里任选一个终幕免费。 */
 
 import { reducedMotion } from './motion.ts';
+import { ROSTER_BY_ID } from '../data/characters.ts';
 import { ITEM_BY_ID, ITEMS, KINDS, itemsOf, type ItemDef, type Kind } from '../shop/catalog.ts';
 import { buy, giftOptions, giftPending, has, takeGift } from '../shop/state.ts';
 import { onInventory } from '../save/inventory.ts';
@@ -24,6 +25,8 @@ import { showReward } from './reward.ts';
 import { toast } from './toast.ts';
 import { setBrowse } from './browse.ts';
 import { buzz, cue, fadeMore, onPhoneLayout, phoneLayout, refuse, tickRail } from './mobile.ts';
+import { followActionState, mountSkinDevBar, triggerFollowClaim } from './followClaim.ts';
+import { claimEnv, onClaimEnv, probeClaimEnv } from './toySdk.ts';
 
 
 const reduced = reducedMotion;
@@ -230,19 +233,25 @@ function infoHTML(it: ItemDef): string {
   const short = (it.price ?? 0) - shards();
   const kind = KINDS.find(k => k.kind === it.kind);
   const ult = it.kind === 'finale' ? charOfFinale(it.id)?.skills.find(s => s.key === 'L')?.name : '';
+  const skinChar = it.kind === 'skin' && it.char ? ROSTER_BY_ID.get(it.char)?.name ?? '' : '';
   const note = it.kind === 'frame' ? '战斗中双方头像都会换成这款。'
     : it.kind === 'finale' ? '本地对战中用必杀终结对手时播放。'
-    : it.kind === 'theme' ? '全站的品牌色和背景几何换成这一套。' : '';
+    : it.kind === 'theme' ? '全站的品牌色和背景几何换成这一套。'
+    : it.kind === 'skin' ? '这位角色的战斗形象换成这一套。' : '';
   /* 按钮永远写「购买」，不替玩家算账；碎片不够时价格变红、按钮压暗，点了说一句「星之碎片不够」（见 action）。 */
   const btn = owned
     ? '<button type="button" class="ss-btn" data-x="locker">去仓库</button>'
     : `<button type="button" class="ss-btn set-primary" data-x="buy" data-cue="none"${short > 0 ? ' aria-disabled="true"' : ''}>${SHARD}<span>购买</span></button>`;
+  const toy = claimEnv() === 'toy';
+  const followBtn = !owned && it.followAuthor
+    ? `<button type="button" class="ss-btn${toy ? ' set-primary' : ''}" data-x="follow" data-cue="none"${toy ? '' : ' aria-disabled="true"'}>关注作者领取</button>`
+    : '';
   return '<p class="ss-kicker">今日推荐 · TODAY\'S PICK</p>'
     + `<h2 class="ss-name">${esc(itemName(it.id))}</h2>`
-    + `<p class="ss-kind">${kind?.name ?? ''}${ult ? ` · 必杀「${esc(ult)}」` : ''}</p>`
+    + `<p class="ss-kind">${kind?.name ?? ''}${ult ? ` · 必杀「${esc(ult)}」` : skinChar ? ` · ${esc(skinChar)}` : ''}</p>`
     + (note ? `<p class="ss-note">${note}</p>` : '')
     + (owned ? '' : `<p class="ss-price${short > 0 ? ' short' : ''}">${SHARD}<b>${it.price}</b></p>`)
-    + `<div class="ss-actions">${btn}<button type="button" class="ss-btn" data-x="detail">看效果</button></div>`;
+    + `<div class="ss-actions">${followBtn}${btn}<button type="button" class="ss-btn" data-x="detail">看效果</button></div>`;
 }
 
 function paintSpot(): void {
@@ -268,20 +277,30 @@ function action(x: string, b: HTMLButtonElement): void {
     if (b.getAttribute('aria-disabled') === 'true') { refuse(b); toast('星之碎片不够'); return; }
     purchase(spot);
   }
+  else if (x === 'follow') void triggerFollowClaim(spot, b, () => paintSpot());
   else if (x === 'locker') { setLockerTab(ITEM_BY_ID.get(spot)?.kind ?? 'frame'); openHub('locker', b); }
   else if (x === 'detail') openDetail(spot);
 }
 
-/** 商店里一件物品的状态：没买的「购买」（碎片不够时压暗），买了的「去仓库」。 */
+/** 商店里一件物品的状态：没买的「购买」（碎片不够时压暗），买了的「去仓库」；支持关注领取的同步露出关注按钮。 */
 function shopState(id: string): CardState {
   const it = ITEM_BY_ID.get(id)!;
   if (has(id)) return { owned: true, note: '', action: { label: '去仓库', act: 'locker' } };
   const short = (it.price ?? 0) - shards();
-  return { owned: false, note: '', action: { label: '购买', act: 'buy', disabled: short > 0 } };
+  return {
+    owned: false,
+    note: '',
+    action: { label: '购买', act: 'buy', disabled: short > 0 },
+    extra: it.followAuthor ? followActionState() : null,
+  };
 }
 
 function shopRun(id: string) {
-  return (act: string): 'bought' | void => {
+  return (act: string, btn?: HTMLButtonElement, refresh?: () => void): 'bought' | void => {
+    if (act === 'follow') {
+      void triggerFollowClaim(id, btn, () => { if (spot === id) paintSpot(); refresh?.(); });
+      return;
+    }
     if (act === 'locker') { setLockerTab(ITEM_BY_ID.get(id)?.kind ?? 'frame'); openHub('locker', root?.querySelector<HTMLElement>('.sh-locker')); return; }
     if (act !== 'buy') return;
     const res = buy(id);
@@ -310,7 +329,7 @@ function purchase(id: string): void {
   cue('buy');
   buzz(20);
   paintSpot();
-  toast(`已放进仓库：${itemName(id)}`);
+  toast(`${ITEM_BY_ID.get(id)?.kind === 'skin' ? '已穿上' : '已放进仓库'}：${itemName(id)}`);
 }
 
 /** 只刷新展台按钮（碎片变了），不重画预览。 */
@@ -361,6 +380,7 @@ function mount(host: HTMLElement): void {
   <nav class="sg-bar" role="tablist" aria-label="商品分类"></nav>
   <div class="shelves"></div>
 </div>`;
+  mountSkinDevBar(host.querySelector<HTMLElement>('.sh')!);
   bindSigns();
   host.querySelector<HTMLElement>('.ss-info-body')!.onclick = e => {
     const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button[data-x]') : null;
@@ -390,6 +410,7 @@ export function bindShopPage(open: (d: HTMLDialogElement) => void): void {
     title: '商店', en: 'MERCH STAND', mount,
     loading: { line: '物贩摊位布置中', en: 'SETTING UP MERCH' },
     *enter() {
+      void probeClaimEnv();
       preparingShelves = true;
       spot = wantSpot() ? todays() : null;
       paintSigns(false);
@@ -416,5 +437,6 @@ export function bindShopPage(open: (d: HTMLDialogElement) => void): void {
     },
   });
   onWallet(refreshBuy);
-  onInventory(paintShelves);
+  onInventory(() => { paintShelves(); paintSpot(); });
+  onClaimEnv(() => { paintSpot(); });
 }

@@ -75,6 +75,8 @@ export function orderFiles(files: readonly Entry[], rosterIndex: (folder: string
     if (t === 'core') return [0, f[1]];
     if (t === 'roster') {
       if (parts[0] === 'stages') return [1, 9999, 0, f[1]];
+      // Skin sprite subdirectories (sprites/<char>/<skin>/... or sprites/skins/...) queue after base fighters.
+      if (parts.length > 3 || parts[1] === 'skins') return [1, 9998, SHEET_FIRST.test(f[0]) ? 0 : 1, f[1]];
       const ri = rosterIndex(parts[1] ?? '');
       return [1, ri < 0 ? 9998 : ri, SHEET_FIRST.test(f[0]) ? 0 : 1, f[1]];
     }

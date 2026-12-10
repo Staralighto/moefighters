@@ -62,7 +62,7 @@ import { RIMI_POSE, RIMI_TOSS } from '../src/game/rimiPath.ts';
 import { SCRIPTS as RIMI_SCRIPTS, SLOT_TINTS } from '../src/game/scripts.ts';
 import { RINKO_DOT_GAP, RINKO_TENT } from '../src/game/rinkoPath.ts';
 import { drawChieriFx } from '../src/render/chieriFx.ts';
-import { assetUrl, easeLoad, imageSources, linkRate, liteFight, liteSrc, nextSrc, portraitSrc, SLOW_RATE, stageThumbSrc, withLoadTimeout } from '../src/assets/loader.ts';
+import { assetUrl, assetsFor, easeLoad, imageSources, linkRate, liteFight, liteSrc, nextSrc, portraitSrc, SLOW_RATE, stageThumbSrc, withLoadTimeout } from '../src/assets/loader.ts';
 import { acceptBlank, isTouchJump, matchStickTouch, stickFingerGone, thumbBandTop, touchRelease, turnedStickDelta } from '../src/game/input.ts';
 import { BIT_ATK, BIT_LEFT, BIT_SOFT, NET_BUILD, InputClock, RemotePad, TAP_SLOTS, applyRemoteBits, cleanCode, packBits, readEvents, readPad, tapSlot, type PadEvent } from '../src/net/proto.ts';
 import { dec, enc, GAME_FIELDS, IdBook, NO_WIRE, PART_BYTES, applyState, captureState, diffState, partText, patchState, readPart, splitParts, type WireState } from '../src/net/state.ts';
@@ -81,8 +81,12 @@ import { miniSeal, readStamps, recordClear, recordMatchClear, renderStampBook, s
 import '../src/save/sections.ts';
 import '../src/save/inventory.ts';
 import '../src/tasks/progress.ts';
-import { equip, equipped } from '../src/save/inventory.ts';
-import { giftOptions } from '../src/shop/state.ts';
+import { equip, equipped, owns, revoke } from '../src/save/inventory.ts';
+import { ITEM_BY_ID } from '../src/shop/catalog.ts';
+import { buy, claimFollowItem, clearFollowVerified, current, equippedSkinId, giftOptions, hasFollowVerified, unwear } from '../src/shop/state.ts';
+import { earn, shards, spend } from '../src/save/wallet.ts';
+import { isToyHost, parseAuthorSelfResp, parseFollowError, parseFollowResp } from '../src/ui/toySdk.ts';
+import { CHAR_SKINS, applySkin, applySkinDef, avatarFallbackChain, avatarPath, portraitKey, skinIdFromItem, skinItemId, validSkinFor, viewKey, viewOf, type CharSkin } from '../src/data/skins.ts';
 import { exportSave, planImport, SAVE_GAME } from '../src/save/registry.ts';
 import { onOtherTab } from '../src/save/storage.ts';
 import { checkDevice } from './device-selfcheck.ts';
@@ -2770,6 +2774,8 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     const order = orderFiles([['bgm/a.m4a', 3e6, ''], ['sprites/b/king.webp', 9e4, ''], ['sprites/b/common.webp', 2e5, ''], ['sprites/a/special.webp', 2e5, ''], ['avatars/a.png', 9e3, ''], ['portraits/a.webp?v=1', 1e5, '']], f => ['a', 'b'].indexOf(f))
       .map(f => f[0]);
     assert.deepEqual(order, ['avatars/a.png', 'sprites/a/special.webp', 'sprites/b/common.webp', 'sprites/b/king.webp', 'portraits/a.webp?v=1', 'bgm/a.m4a'], 'small files, then fighters in roster order (main sheets first), then portraits, music last');
+    const ord = orderFiles([['sprites/anon/xmas/common.webp', 2e5, ''], ['sprites/b/common.webp', 2e5, ''], ['sprites/anon/common.webp', 2e5, '']], f => ['anon', 'b'].indexOf(f)).map(f => f[0]);
+    assert.deepEqual(ord, ['sprites/anon/common.webp', 'sprites/b/common.webp', 'sprites/anon/xmas/common.webp'], 'skin sprite subdirectories queue after base roster sheets');
     assert.equal(manifestPath('/sprites/aya/common.png', true, true), 'sprites/aya/common.webp', 'a guess maps to the file production requests');
     assert.equal(manifestPath('/portraits/aya.webp?v=ab', true, true), 'portraits/aya.webp?v=ab', 'a portrait guess keeps its ?v= cache key');
     const ms = readFileSync('scripts/asset-manifest.ts', 'utf8');
@@ -9209,6 +9215,87 @@ for (const order of [[2, 3], [3, 2]]) {
   assert.deepEqual(giftOptions().map(i => i.id), ['finale:sakiko', 'finale:anon'], 'the first gift only offers Sakiko and Anon');
 }
 
+// Character skin system: view/asset overrides, nested idle paths, viewKey mirror isolation, avatar/portrait fallbacks, and catalog integrity.
+{
+  const anonBase = ROSTER_BY_ID.get('anon')!;
+  const soyoBase = ROSTER_BY_ID.get('soyo')!;
+  const misakiBase = ROSTER_BY_ID.get('misaki')!;
+  const fakeAnon: CharSkin = {
+    id: 'anon-xmas-test', char: 'anon', name: '圣诞测试', price: 300,
+    view: { common: '/sprites/anon/xmas/common.png', special: '/sprites/anon/xmas/special.png', extras: ['/sprites/anon/xmas/bell.png'] },
+    avatar: '/avatars/anon-xmas-test.png',
+    portrait: 'anon-xmas-test',
+  };
+  const fakeSoyo: CharSkin = {
+    id: 'soyo-xmas-test', char: 'soyo', name: '圣诞素世测试', price: 300,
+    view: { common: '/sprites/soyo/xmas/common.png', special: '/sprites/soyo/xmas/special.png', frenzy: '/sprites/soyo/xmas/frenzy.png', lift: 5 },
+  };
+  const fakeMisaki: CharSkin = {
+    id: 'misaki-xmas-test', char: 'misaki', name: '圣诞美咲测试', price: 300,
+    view: { common: '/sprites/misaki/xmas/common.png', alt: { common: '/sprites/misaki/xmas/michelle.png', special: '/sprites/misaki/xmas/michelle-special.png' } },
+  };
+  const reg = new Map<string, CharSkin>([fakeAnon, fakeSoyo, fakeMisaki].map(s => [s.id, s]));
+
+  // Applying a skin overrides sheets while keeping base extras/stats intact; mismatched char is ignored.
+  const dressedAnon = applySkin(anonBase, fakeAnon.id, reg);
+  assert.equal(dressedAnon.skin, fakeAnon.id, 'dressed character records its skin id');
+  assert.equal(applySkin(anonBase, fakeSoyo.id, reg), anonBase, 'a skin belonging to another character is ignored');
+  assert.ok(dressedAnon.view.kind === 'sprite' && dressedAnon.view.common === '/sprites/anon/xmas/common.png' && dressedAnon.view.special === '/sprites/anon/xmas/special.png', 'skin overrides common and special sheets');
+  assert.ok(dressedAnon.view.kind === 'sprite' && dressedAnon.view.extras?.includes('/sprites/anon/guitar.png') && dressedAnon.view.extras?.includes('/sprites/anon/xmas/bell.png'), 'skin extras merge with base extras');
+  const dressedSoyo = applySkin(soyoBase, fakeSoyo.id, reg);
+  assert.ok(dressedSoyo.view.kind === 'sprite' && dressedSoyo.view.frenzy === '/sprites/soyo/xmas/frenzy.png' && dressedSoyo.view.lift === 5, 'frenzy sheet and lift override apply');
+  const dressedMisaki = applySkin(misakiBase, fakeMisaki.id, reg);
+  assert.equal(dressedMisaki.forms?.alt.common, '/sprites/misaki/xmas/michelle.png', 'alt form sheets override without dropping skills');
+  assert.equal(dressedMisaki.forms?.alt.skills.length, misakiBase.forms?.alt.skills.length);
+
+  // Asset preloading, lite plans, and nested idle paths.
+  const srcs = assetsFor([dressedAnon, dressedSoyo], STAGES[0]);
+  assert.ok(srcs.includes('/sprites/anon/xmas/common.png') && srcs.includes('/sprites/anon/guitar.png') && srcs.includes('/sprites/soyo/xmas/frenzy.png'), 'assetsFor includes skin sheets and base props');
+  const lite = liteFight([dressedSoyo], STAGES[0], () => false, true);
+  assert.ok(lite.need.includes('/sprites/soyo/xmas/common-lite.webp') && lite.rest.includes('/sprites/soyo/xmas/frenzy-lite.webp'), 'liteFight resolves half-size copies for skin sheets');
+  assert.equal(portraitSrc('/sprites/anon/xmas/common.png'), '/sprites/anon/xmas/idle.png', 'nested skin common sheet crops to nested idle.png');
+  assert.equal(portraitSrc('/sprites/misaki/xmas/michelle.png'), '/sprites/misaki/xmas/michelle-idle.png', 'nested alt sheet crops to nested -idle.png');
+
+  // Mirror match isolation: same character id with different skins resolve distinct views & report skins.
+  const views = new Map<string, { id: string }>([['anon', { id: 'base' }], [viewKey(dressedAnon), { id: 'xmas' }]]);
+  assert.ok(viewOf(views, dressedAnon) !== viewOf(views, anonBase), 'mirror match distinguishes skinned and base views');
+  assert.equal(viewOf(views, applySkinDef(anonBase, { ...fakeAnon, id: 'missing-view' })), views.get('anon'), 'missing skin view safely falls back to base view');
+  const mirrorGame = new FightGame([dressedAnon, anonBase], { mode: 'cpu', difficulty: 1, controllers: [0, null], stage: STAGES[0], audio: { play() {} } });
+  const rep = buildReport(mirrorGame, 0);
+  assert.equal([...rep.winners, ...rep.losers].find(f => f.skin === fakeAnon.id)?.skin, fakeAnon.id, 'match report keeps skin id on the dressed fighter');
+
+  // Avatar/portrait resolution & validation.
+  assert.equal(avatarPath(dressedAnon, undefined, reg), '/avatars/anon-xmas-test.png');
+  assert.deepEqual(avatarFallbackChain(dressedAnon, undefined, reg), ['/avatars/anon-xmas-test.png', '/avatars/anon.png', '/avatars/placeholder.png']);
+  assert.deepEqual(avatarFallbackChain(dressedSoyo, undefined, reg), ['/avatars/soyo.png', '/avatars/placeholder.png'], 'skin without custom avatar uses base avatar directly');
+  assert.equal(portraitKey(dressedAnon, undefined, reg), 'anon-xmas-test');
+  assert.equal(portraitKey(dressedSoyo, undefined, reg), 'soyo');
+  assert.equal(validSkinFor('anon', fakeAnon.id, reg), fakeAnon.id);
+  assert.equal(validSkinFor('soyo', fakeAnon.id, reg), '', 'cross-character skin is rejected');
+  assert.equal(skinIdFromItem(skinItemId(fakeAnon.id), reg), fakeAnon.id);
+
+  // Slot guard: equipping another character's item in skin:soyo does not leak; unwear clears the slot.
+  equip('skin:soyo', 'frame:gold');
+  assert.equal(current('skin', 'skin:soyo'), undefined, 'mismatched kind or slot is never returned as current skin');
+  unwear({ id: 'skin:soyo-xmas-test', kind: 'skin', name: 'x', char: 'soyo' });
+  assert.equal(equipped('skin:soyo'), undefined, 'unwear clears the character skin slot');
+
+  // Live catalog guard: every registered skin in CHAR_SKINS must be valid and point to existing public files.
+  const fs = process.getBuiltinModule('fs');
+  const seenSkinIds = new Set<string>();
+  for (const s of CHAR_SKINS) {
+    assert.ok(/^[a-z0-9_-]{1,48}$/i.test(s.id), `skin id ${s.id} must match inventory item id format`);
+    assert.ok(!seenSkinIds.has(s.id), `duplicate skin id: ${s.id}`);
+    seenSkinIds.add(s.id);
+    assert.ok(PLAYABLE.some(c => c.id === s.char), `skin ${s.id} references unknown character ${s.char}`);
+    assert.ok(s.price != null || !!s.source, `skin ${s.id} must set price or source`);
+    const paths = [s.view.common, s.view.special, s.view.frenzy, s.view.king, s.view.world, s.view.box, ...(s.view.extras ?? []), s.view.alt?.common, s.view.alt?.special, s.avatar, s.art].filter((p): p is string => !!p);
+    for (const p of paths) {
+      assert.ok(fs.statSync('public' + p).size > 0, `skin ${s.id} asset missing: public${p}`);
+    }
+  }
+}
+
 // Save file: a corrupt section is skipped alone, unknown future sections ride along, merging never loses progress.
 {
   const store = new Map<string, string>();
@@ -14000,13 +14087,18 @@ for (const order of [[2, 3], [3, 2]]) {
 }
 
 await checkHub();
-// 全身立绘：清单、产物、名册三者对得上；必杀演出的定格默认关（测试和「报幕」按原时序跑）。
+// 全身立绘：清单、产物、名册与皮肤目录对得上；必杀演出的定格默认关。
 {
   const ids = Object.keys(PORTRAITS);
   const files = process.getBuiltinModule('fs').readdirSync('public/portraits', { recursive: true }).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5));
   assert.deepEqual([...files].sort(), [...ids].sort(), 'public/portraits holds exactly the portraits listed in portraits.gen.ts (run npm run portraits)');
   const known = new Set(GAME_ROSTER.map(c => c.id));
-  assert.ok(ids.every(id => known.has(id)), 'every portrait id is a roster character');
+  for (const skin of CHAR_SKINS) {
+    if (!skin.portrait) continue;
+    assert.ok(PORTRAITS[skin.portrait], `skin ${skin.id} resolves its registered portrait`);
+    known.add(skin.portrait);
+  }
+  assert.ok(ids.every(id => known.has(id)), 'every portrait belongs to a roster character or registered skin');
   // 主乐队的角色立绘没到位也公开（过场和特写会退回无人物版）：这里列着、等立绘；到了就从表里删掉。
   const portraitPending = new Set<string>();
   assert.ok([...portraitPending].every(id => !PORTRAITS[id]), 'a pending portrait that has arrived comes off the pending list');
@@ -15224,5 +15316,72 @@ await checkHub();
   assert.ok(midHp < 160 && midHp > bSoloDir.foes()[0].hp, 'staggered multi-hit reveals damage incrementally mid-animation');
   for (let i = 0; i < 180 && soloDir.busy(); i++) gCard.step(STEP);
   assert.ok(!soloDir.busy() && dirIdle && soloDir.shown[1].hp === bSoloDir.foes()[0].hp && dirSounds >= 4, 'CardDirector finishes multi-hit VFX cleanly with synced HP and audio');
+}
+
+// Toy 宿主判定、关注/本人验证响应解析、双轨关注领取与复用标记行为。
+{
+  assert.equal(isToyHost('www.bilibili.com'), true, 'bilibili host is a Toy host');
+  assert.equal(isToyHost('www.bilibilitoy.com'), true, 'bilibilitoy iframe host is a Toy host');
+  assert.equal(isToyHost('moefighters.com'), false, 'independent site is not a Toy host');
+  assert.equal(isToyHost('notbilibilitoy.com'), false, 'lookalike bilibilitoy host is rejected');
+  assert.equal(toyScriptWanted('www.bilibilitoy.com', true, false), true, 'bilibilitoy iframe loads the toy bridge');
+
+  assert.equal(parseFollowResp({ status: 'ok', data: { isFollowing: true } }), 'following', 'following user passes');
+  assert.equal(parseFollowResp({ status: 'ok', data: { isFollowing: false } }), 'not', 'non-follower is blocked');
+  assert.equal(parseFollowResp({ status: 'self' }), 'following', 'explicit self status passes');
+  assert.equal(parseFollowResp({ status: 'ok', data: { isAuthor: true } }), 'following', 'author flag passes');
+  assert.equal(parseFollowResp({ status: 'unauthorized' }), 'guest', 'unauthorized maps to guest');
+  assert.equal(parseFollowResp({ status: 'unsupported' }), 'ext', 'unsupported maps to external browser');
+  assert.equal(parseFollowResp({ status: 'unavailable' }), 'error', 'unavailable never grants');
+  assert.equal(parseFollowError({ type: 'not_logged_in' }), 'guest', 'not_logged_in rejection maps to guest');
+  assert.equal(parseFollowError({ type: 'unsupported' }), 'ext', 'unsupported rejection maps to external browser');
+  assert.equal(parseFollowError({ type: 'http_error' }), 'error', 'network error never grants');
+
+  assert.equal(parseAuthorSelfResp({ nickname: ' 织萌 ' }, { status: 'ok', data: { nickname: '织萌' } }), 'author', 'matching nickname confirms author');
+  assert.equal(parseAuthorSelfResp({ nickname: '路人' }, { status: 'ok', data: { nickname: '织萌' } }), 'not_author', 'different nickname fails author check');
+  assert.equal(parseAuthorSelfResp({ nickname: '' }, { status: 'ok', data: { nickname: '' } }), 'error', 'empty nicknames never match');
+  assert.equal(parseAuthorSelfResp({ nickname: '织萌' }, { status: 'unauthorized' }), 'guest', 'unauthorized author profile maps to guest');
+  assert.equal(parseAuthorSelfResp({ nickname: '织萌' }, { status: 'unsupported' }), 'ext', 'unsupported author profile maps to ext');
+
+  const followSkins = CHAR_SKINS.filter(s => s.followAuthor);
+  assert.ok(followSkins.length > 0, 'at least one follow-author skin is registered');
+  for (const s of followSkins) {
+    const item = ITEM_BY_ID.get(skinItemId(s.id));
+    assert.ok(item?.followAuthor && item.price != null, `${s.id} is exposed as a dual-track follow + shard item`);
+  }
+  const sample = followSkins[0];
+  const sampleId = skinItemId(sample.id);
+  const store = new Map<string, string>();
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const prevStorage = g.localStorage;
+  g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
+  const hadSample = owns(sampleId);
+  const hadFlag = hasFollowVerified();
+  const prevShards = shards();
+  try {
+    revoke(sampleId);
+    clearFollowVerified();
+    assert.equal(claimFollowItem('frame:gold'), 'unknown', 'non-follow item cannot be claimed via follow track');
+    assert.equal(claimFollowItem(sampleId), 'ok', 'follow skin claims cleanly');
+    assert.equal(owns(sampleId), true, 'claimed skin lands in inventory');
+    assert.equal(equippedSkinId(sample.char), sample.id, 'claiming a skin auto-equips it');
+    assert.equal(hasFollowVerified(), true, 'first claim persists reusable follow verification flag');
+    assert.equal(claimFollowItem(sampleId), 'owned', 'claiming an already-owned follow skin is idempotent');
+
+    // Buying a skin with shards also auto-equips it.
+    revoke(sampleId);
+    const price = sample.price ?? 0;
+    if (shards() < price) earn(price - shards());
+    assert.equal(buy(sampleId), 'ok', 'buying a skin with shards succeeds');
+    assert.equal(equippedSkinId(sample.char), sample.id, 'buying a skin auto-equips it');
+  } finally {
+    if (!hadSample) revoke(sampleId);
+    if (!hadFlag) clearFollowVerified();
+    const diff = shards() - prevShards;
+    if (diff > 0) spend(diff);
+    else if (diff < 0) earn(-diff);
+    if (prevStorage === undefined) delete g.localStorage;
+    else g.localStorage = prevStorage;
+  }
 }
 console.log('selfcheck ok');

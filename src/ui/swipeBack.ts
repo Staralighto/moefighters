@@ -1,4 +1,5 @@
 import { onMediaChange } from './media.ts';
+import { ensureToyScript, isToyHost } from './toySdk.ts';
 
 /** Same-document history entry. A container Back pops this instead of closing the webview. */
 export const SWIPE_STAY = 'mf-stay';
@@ -34,7 +35,7 @@ export function swipeEdgeSlide(dx: number, dy: number): boolean {
 }
 
 export function isBilibiliHost(host: string): boolean {
-  return /(^|\.)bilibili\.com$/i.test(host);
+  return isToyHost(host);
 }
 
 /** The toy script is only the webview's bridge. A normal phone keeps the history sentinel and does not fetch it. */
@@ -65,7 +66,6 @@ let edgeY = 0;
 let wantOff = false;
 /** Landscape or turned fight: the page eats moves so a stick push is not a scroll. Select still scrolls. */
 let eatMoves = false;
-let sdkLoad: Promise<void> | null = null;
 
 function pushStay(): void {
   try { history.pushState({ mf: SWIPE_STAY }, '', location.href); }
@@ -86,16 +86,7 @@ function bridge(): { callNative: (call: NativeCall) => void } | null {
 
 function loadSdk(): Promise<void> {
   if (bridge()) return Promise.resolve();
-  if (sdkLoad) return sdkLoad;
-  sdkLoad = new Promise(resolve => {
-    const s = document.createElement('script');
-    s.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => resolve();
-    document.head.appendChild(s);
-  });
-  return sdkLoad;
+  return ensureToyScript();
 }
 
 /**

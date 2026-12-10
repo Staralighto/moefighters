@@ -308,8 +308,8 @@ export class SpriteView implements FighterView {
       ctx.imageSmoothingQuality = bakeQuality();
       if (tint) drawTint(ctx, im, cell.sx, cell.sy, cs, h, hs, tint);
       else {
-        // 百变假发: PAREO's hair in another wig's colours (pareoWig.ts). Frozen ghosts keep the art as drawn.
-        const wig = pose ? undefined : wigOf(f);
+        // 百变假发: PAREO's hair in another wig's colours (pareoWig.ts). Frozen ghosts and skins keep the art as drawn.
+        const wig = pose || f.data.skin ? undefined : wigOf(f);
         const mask = wig != null && (clip.sheet === 'common' || clip.sheet === 'special')
           ? this.images.get(PAREO_HAIR_MASKS[clip.sheet]) : undefined;
         const baked = (wig != null ? wigCell(im, cell.sx, cell.sy, cs, hs, wig, mask) : undefined) ?? prescaledCell(im, cell.sx, cell.sy, cs, hs);

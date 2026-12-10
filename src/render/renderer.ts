@@ -1,4 +1,5 @@
-import type { StageData } from '../data/types.ts';
+import type { CharacterData, StageData } from '../data/types.ts';
+import { viewKey, viewOf } from '../data/skins.ts';
 import type { Effect, FightGame } from '../game/game.ts';
 import type { FighterView } from './view.ts';
 import type { Fighter } from '../game/fighter.ts';
@@ -419,7 +420,7 @@ export class Renderer {
         if (!f) continue;
         // 梦想即力量！: ghosts stamped with a cell draw that frozen pose; the rest mirror the live one.
         const pose = e.sheet ? { sheet: e.sheet, col: e.col ?? 0, row: e.row ?? 0, facing: e.facing ?? f.facing } : undefined;
-        zoomAbout(c, bodyScale * (e.scale ?? 1), e.x, e.y, () => this.view(f.data.id).draw(c, f, e.x, e.y, (e.alpha ?? .3) * (e.life / e.max), e.tint, undefined, pose));
+        zoomAbout(c, bodyScale * (e.scale ?? 1), e.x, e.y, () => this.view(f.data).draw(c, f, e.x, e.y, (e.alpha ?? .3) * (e.life / e.max), e.tint, undefined, pose));
       }
       // 彩虹色: the wash and the far bokeh sit behind the body and follow her head.
       for (const e of g.effects) {
@@ -433,7 +434,7 @@ export class Renderer {
       const tint = hoverSpec(f)?.trail;
       const k = tint && f.hp > 0 && !violetHidden(f) ? hoverGlide(f) : 0;
       if (k <= .02) continue;
-      const view = this.view(f.data.id);
+      const view = this.view(f.data);
       const pose = { sheet: 'common', col: 1, row: 0, facing: f.facing };
       for (const [ago, a] of [[.16, .14], [.08, .24]] as const) {
         const x = hoverTrailX(f, ago);
@@ -462,7 +463,7 @@ export class Renderer {
         continue;
       }
       if (!debrisDrawn) { debrisDrawn = true; this.drawMusouDebris(c, g.musou!.debris, bodyScale, visible); this.drawMusouCharges(c, g, bodyScale); }
-      const view = this.view(f.data.id);
+      const view = this.view(f.data);
       // 梦魇的紫描边盖过队伍描边：镜像对局里一眼分得清谁是谁。
       // 音浪无双 FEVER：主角身上勾一圈本曲风的灯光色（背景同时压暗了一层），一眼就落在她身上。
       const feverRim = g.musou && g.musou.feverK > .3 && f === g.fighters[0] ? TAGS[g.musou.song.tag].mood.f2 : undefined;
@@ -651,7 +652,7 @@ export class Renderer {
     for (const p of g.projectiles) {
       const owner = p.fx === 'sister' ? g.fighterById(p.owner) : undefined;
       zoomAbout(c, bodyScale, p.x, p.y, () => {
-        if (owner) drawSister(c, p, owner, this.view(owner.data.id));
+        if (owner) drawSister(c, p, owner, this.view(owner.data));
         else if (p.fx !== 'sister') drawProjectile(c, p, this.images);
       });
     }
@@ -690,7 +691,7 @@ export class Renderer {
     const weaving = stopper?.attack?.skill.fx === 'orimoe-weave' ? stopper.attack : null;
     if (stopper && weaving) {
       const foe = weaving.hold >= 0 ? g.fighterById(weaving.hold) : undefined;
-      drawOrimoeStop(c, stopper, weaving, foe, v => zoomAbout(v, bodyScale, stopper.x, stopper.y, () => this.view(stopper.data.id).draw(v, stopper, stopper.x, stopper.y, 1)), isLiteFx());
+      drawOrimoeStop(c, stopper, weaving, foe, v => zoomAbout(v, bodyScale, stopper.x, stopper.y, () => this.view(stopper.data).draw(v, stopper, stopper.x, stopper.y, 1)), isLiteFx());
     }
     // 此即世界: the stage goes dark, two spotlights pin her — the cone leaves her lit, not veiled.
     else if (g.timeStop !== null) {
@@ -703,7 +704,7 @@ export class Renderer {
         const v = veil.getContext('2d');
         if (v) {
           v.globalCompositeOperation = 'destination-out';
-          if (!violetHidden(her)) zoomAbout(v, bodyScale, her.x, her.y, () => this.view(her.data.id).draw(v, her, her.x, her.y, 1));
+          if (!violetHidden(her)) zoomAbout(v, bodyScale, her.x, her.y, () => this.view(her.data).draw(v, her, her.x, her.y, 1));
           v.globalCompositeOperation = 'source-over';
         }
         c.drawImage(veil, 0, 0);
@@ -800,9 +801,9 @@ export class Renderer {
     c.fillText(fps + (isLiteFx() ? ' · 精简' : ''), W / 2, 110);
   }
 
-  private view(id: string): FighterView {
-    const v = this.views.get(id);
-    if (!v) throw Error('缺少角色视图：' + id);
+  private view(data: Pick<CharacterData, 'id' | 'skin'>): FighterView {
+    const v = viewOf(this.views, data);
+    if (!v) throw Error('缺少角色视图：' + viewKey(data));
     return v;
   }
 

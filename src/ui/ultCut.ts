@@ -2,6 +2,7 @@ import type { FightGame } from '../game/game.ts';
 import type { Fighter } from '../game/fighter.ts';
 import { ULT_FREEZE } from '../game/constants.ts';
 import { portraitOf, type Portrait } from '../data/portraits.ts';
+import { portraitKey } from '../data/skins.ts';
 import { loadImage } from '../assets/loader.ts';
 
 /* 必杀快切：主角色放 L 时全场定格 ULT_FREEZE 秒（game.ts 用 hitstop 冻住，联机随状态同步），这层画面在定格期间演完。
@@ -19,7 +20,7 @@ const FACE_X = 205, FACE_Y = 120;
 /** 下半身沉进的暗色。 */
 const DEEP = [0x1a, 0x22, 0x38] as const;
 
-export interface UltCast { id: string; color: string }
+export interface UltCast { id: string; color: string; portrait?: string }
 
 /** 每个出手者最后看过的招式序号。按对象记：换回合重建的出手者、召唤物都不会串号。 */
 let seen = new WeakMap<Fighter, number>();
@@ -43,7 +44,7 @@ export function watchUlt(game: FightGame): void {
     if (a.index !== 5 || f.echo || f.minion || game.phase !== 'fight') continue;
     const foes = game.opponents(f);
     const foeX = foes.length ? foes.reduce((s, o) => s + o.x, 0) / foes.length : f.x + f.facing;
-    play(f.data.id, a.skill.name, f.data.color, f.x <= foeX ? 'l' : 'r');
+    play(portraitKey(f.data), a.skill.name, f.data.color, f.x <= foeX ? 'l' : 'r', f.data.id);
   }
 }
 
@@ -54,11 +55,15 @@ export function resetUltCut(cast: readonly UltCast[] = []): void {
   const cut = $('ult-cut');
   if (cut) { cut.hidden = true; cut.classList.remove('on', 'held'); }
   const idle = (fn: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 1500 }) : setTimeout(fn, 200));
-  for (const c of cast) idle(() => { void artFor(c.id, c.color).catch(() => {}); });
+  for (const c of cast) idle(() => { void artFor(c.portrait ?? c.id, c.color, c.id).catch(() => {}); });
 }
 
-function artFor(id: string, color: string): Promise<HTMLCanvasElement> {
-  const art = portraitOf(id);
+function resolveArt(id: string, fallbackId?: string): Portrait | null {
+  return portraitOf(id) ?? (fallbackId && fallbackId !== id ? portraitOf(fallbackId) : null);
+}
+
+function artFor(id: string, color: string, fallbackId?: string): Promise<HTMLCanvasElement> {
+  const art = resolveArt(id, fallbackId);
   if (!art) return Promise.reject(new Error('no portrait'));
   const key = `${art.src}|${color}`;
   let p = baked.get(key);
@@ -183,11 +188,11 @@ function fitTitle(el: HTMLElement, text: string): void {
   if (w > room) el.style.fontSize = `${Math.max(TITLE_MIN, Math.floor(TITLE_SIZE * room / w))}px`;
 }
 
-export function play(id: string, skill: string, color: string, side: 'l' | 'r'): void {
+export function play(id: string, skill: string, color: string, side: 'l' | 'r', fallbackId?: string): void {
   const cut = $('ult-cut');
   if (!cut) return;
   // 交付表里没有立绘的角色：斜带和招式名照演，只是没有人物。
-  const art = portraitOf(id);
+  const art = resolveArt(id, fallbackId);
   const face = art?.face ?? { x: .5, y: .16 };
   cut.style.setProperty('--c', color);
   cut.style.setProperty('--fx', String(face.x));
@@ -199,7 +204,7 @@ export function play(id: string, skill: string, color: string, side: 'l' | 'r'):
   const key = art ? `${art.src}|${color}` : '';
   fig.dataset.key = key;
   fig.classList.remove('ok');
-  void artFor(id, color).then(canvas => {
+  void artFor(id, color, fallbackId).then(canvas => {
     if (fig.dataset.key !== key) return;
     if (canvas.parentElement !== fig) fig.replaceChildren(canvas);
     fig.classList.add('ok');

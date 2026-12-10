@@ -2,6 +2,7 @@ import type { CharacterData, StageData } from '../data/types.ts';
 import { PLAYABLE_BY_ID, PUBLIC_ROSTER } from '../data/characters.ts';
 import type { ChallengeMods } from '../game/game.ts';
 import { COMBO_DECAY, COMBO_ESCAPE } from '../game/constants.ts';
+import { viewOf } from '../data/skins.ts';
 import { previewFighter } from '../game/fighter.ts';
 import type { FighterView } from '../render/view.ts';
 import type { MatchSetup } from './select.ts';
@@ -266,7 +267,7 @@ export function showBuffPicker(stage: number, enemies: CharacterData[], views: M
       const c = enemies[i];
       if (!c) return;
       const ctx = canvas.getContext('2d');
-      const view = views.get(c.id);
+      const view = viewOf(views, c);
       if (!ctx || !view) return;
       const k = fitCanvas(canvas, FOE_W, FOE_H);
       if (k === null) return;

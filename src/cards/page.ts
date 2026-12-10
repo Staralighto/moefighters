@@ -3,7 +3,7 @@ import './card.css';
 import './menu.css';
 import { BAND_BY_ID, groupOf, type BandId } from '../data/bands.ts';
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
-import { portraitOf } from '../data/portraits.ts';
+import { avatarFallbackChain, avatarPath, resolvePortrait, viewOf } from '../data/skins.ts';
 import { shortName } from '../data/shortNames.ts';
 import { STAGES } from '../data/stages.ts';
 import type { CharacterData, StageData } from '../data/types.ts';
@@ -15,6 +15,7 @@ import type { ImageCache } from '../assets/loader.ts';
 import { applyImageUrl, staticUrl, loadImage, loadInto, portraitSrc, withLoadTimeout } from '../assets/loader.ts';
 import { chunk } from '../assets/chunk.ts';
 import type { FighterView } from '../render/view.ts';
+import { dressCharacter } from '../shop/state.ts';
 import type { Renderer } from '../render/renderer.ts';
 import { pokeMusic, setRadioMusic } from '../audio/bgm.ts';
 import type { Sfx } from '../audio/sfx.ts';
@@ -809,12 +810,11 @@ class CardPage {
     const id = btn.dataset.hero;
     const img = btn.querySelector<HTMLImageElement>('.face img');
     if (!id || !img) return;
+    const base = PLAYABLE_BY_ID.get(id);
+    const chain = base ? avatarFallbackChain(dressCharacter(base)) : [`/avatars/${id}.png`, '/avatars/placeholder.png'];
     btn.dataset.face = 'loading';
-    void loadImage(`/avatars/${id}.png`).then(im => {
-      if (!btn.isConnected) return;
-      img.src = im.src;
-      btn.dataset.face = 'ready';
-    }, () => loadImage('/avatars/placeholder.png').then(im => {
+    const tryAt = (i: number): Promise<HTMLImageElement> => loadImage(chain[i]).catch(err => (i + 1 < chain.length ? tryAt(i + 1) : Promise.reject(err)));
+    void tryAt(0).then(im => {
       if (!btn.isConnected) return;
       img.src = im.src;
       btn.dataset.face = 'ready';
@@ -822,7 +822,7 @@ class CardPage {
       if (!btn.isConnected) return;
       btn.dataset.face = 'none';
       btn.dataset.view = 'sprite';
-    }));
+    });
   }
 
   private observePickRoster(): void {
@@ -871,9 +871,10 @@ class CardPage {
     const hint = pick.querySelector<HTMLElement>('.action-options .muted');
     if (hint) hint.textContent = heroTagOf(c);
 
-    this.pickDummy = previewFighter(c, 0, 1);
-    if (c.view.kind === 'sprite') {
-      void loadInto(this.ctx.images, portraitSrc(c.view.common), 0);
+    const dressed = dressCharacter(c);
+    this.pickDummy = previewFighter(dressed, 0, 1);
+    if (dressed.view.kind === 'sprite') {
+      void loadInto(this.ctx.images, portraitSrc(dressed.view.common), 0);
     }
 
     const next = pick.querySelector<HTMLButtonElement>(`.roster [data-hero="${c.id}"]`);
@@ -898,7 +899,7 @@ class CardPage {
     if (!art) return;
     const shards = art.querySelector<SVGSVGElement>('.pk-shards');
     if (shards) shards.innerHTML = pickShards(c.id);
-    const p = portraitOf(c.id);
+    const p = resolvePortrait(dressCharacter(c));
     const imgs = [...art.querySelectorAll<HTMLImageElement>('img')];
     if (!p) { art.dataset.mode = 'sprite'; return; }
     if (art.dataset.mode !== 'portrait') art.dataset.mode = 'portrait';
@@ -926,7 +927,7 @@ class CardPage {
     if (!ctx || k === null) return;
     if (!reducedMotion()) advanceAnim(this.pickDummy, dt);
     ctx.clearRect(0, 0, cv.width, cv.height);
-    const view = this.ctx.views.get(this.pickDummy.data.id);
+    const view = viewOf(this.ctx.views, this.pickDummy.data);
     if (!view) return;
     const scale = 1.38;
     ctx.save();
@@ -1123,7 +1124,7 @@ class CardPage {
     const foes = battleFoes(step);
     const floorCfg = FLOOR_CONFIGS[Math.max(0, Math.min(MAX_FLOOR - 1, run.floor - 1))];
     const stage: StageData = { ...STAGES[0], id: `radio-${floorCfg.floor}`, name: floorCfg.name, image: floorCfg.stageImage };
-    const cast = castOf(run, foes);
+    const cast = castOf(run, foes).map(c => dressCharacter(c));
     const srcs = [
       ...this.ctx.assetsFor(cast, stage),
       ...foes.filter(f => f.mob).map(f => `/musou/mobs/${f.mob}.png`),
@@ -1151,13 +1152,13 @@ class CardPage {
     this.battle = battle;
     this.sel = -1;
     this.target = battle.foes()[0]?.id ?? 1;
-    this.game = new FightGame([run.hero], {
+    this.game = new FightGame([dressCharacter(run.hero)], {
       mode: 'card', difficulty: 1, controllers: [null], stage,
       audio: this.ctx.sfx,
       createCard: g => (this.director = new CardDirector(g, battle, {
         shown: () => this.paintStatus(),
         idle: () => this.onIdle(),
-        charOf: id => PLAYABLE_BY_ID.get(id),
+        charOf: id => { const c = PLAYABLE_BY_ID.get(id); return c ? dressCharacter(c) : undefined; },
         relicPulse: id => this.pulseRelic(id),
         sound: (kind, n) => this.ctx.sfx.musou(kind, n),
         storySound: kind => this.ctx.sfx.story(kind),
@@ -2073,7 +2074,7 @@ class CardPage {
         <span class="rb-wire" aria-hidden="true"></span>
         <div class="cm-result-face">
           <div class="cm-result-head">
-            <img src="${staticUrl(`/avatars/${run.hero.id}.png`)}" alt="">
+            <img src="${staticUrl(avatarPath(dressCharacter(run.hero)))}" alt="">
             <div>
               <span class="cm-ev-tag">${win ? 'ON AIR // SIGNAL FOUND' : 'OFF AIR // SIGNAL LOST'}</span>
               <h2>${win ? '演出成功 · 寻得信号源' : '信号中断 · 演出谢幕'}</h2>
@@ -2514,7 +2515,7 @@ class CardPage {
       const s = u ? (this.shownOf(u.id) ?? b.snapshot()[u.id]) : undefined;
       if (!u || !s || !s.alive || u.side !== 1) { inspEl.hidden = true; }
       else {
-        const av = u.mob ? mobFaceHtml(u.mob, staticUrl(`/musou/mobs/${u.mob}.png`)) : `<img src="${staticUrl(`/avatars/${u.charId}.png`)}" alt="">`;
+        const av = u.mob ? mobFaceHtml(u.mob, staticUrl(`/musou/mobs/${u.mob}.png`)) : `<img src="${staticUrl(avatarPath(dressCharacter(PLAYABLE_BY_ID.get(u.charId) ?? { id: u.charId } as CharacterData)))}" alt="">`;
         const distMeta = s.dist === 'far'
           ? `远距离（近战 ×${FAR_MELEE} / 远程 ×${FAR_RANGED}）`
           : '近距离（标准倍率）';
@@ -2546,7 +2547,7 @@ class CardPage {
       const sts = statusEntries(ps);
       meEl.innerHTML = `
         <div class="cm-insp-head">
-          <div class="cm-insp-av"><img src="${staticUrl(`/avatars/${p.charId}.png`)}" alt=""></div>
+          <div class="cm-insp-av"><img src="${staticUrl(avatarPath(dressCharacter(PLAYABLE_BY_ID.get(p.charId) ?? { id: p.charId } as CharacterData)))}" alt=""></div>
           <div>
             <div class="cm-insp-name">${esc(p.name)}</div>
             <div class="cm-insp-meta">HP ${ps.hp}/${ps.maxHp ?? p.maxHp}${ps.block > 0 ? ` · 格挡 ${ps.block}` : ''} · 气 ${ps.qi}/${p.qiMax}</div>
