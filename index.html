@@ -23,7 +23,7 @@
 <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>try{var t=localStorage.getItem('mf-theme');if(t==='light'||t==='system'&&matchMedia('(prefers-color-scheme: light)').matches)document.documentElement.dataset.theme='light'}catch(e){}</script>
-<script>try{var v=JSON.parse(localStorage.getItem('mf.inventory')||'{}'),k=v&&v.equipped&&v.equipped.theme;if(typeof k=='string'&&/^theme:\w+$/.test(k)&&k!=='theme:base'&&v.owned.indexOf(k)>=0)document.documentElement.dataset.skin=k.slice(6)}catch(e){}</script>
+<script>try{if(!document.querySelector('meta[name="mf-toy"]')&&!/(^|\.)(bilibili|bilibilitoy)\.com$/i.test(location.hostname)){var v=JSON.parse(localStorage.getItem('mf.inventory')||'{}'),k=v&&v.equipped&&v.equipped.theme;if(typeof k=='string'&&/^theme:\w+$/.test(k)&&k!=='theme:base'&&v.owned.indexOf(k)>=0)document.documentElement.dataset.skin=k.slice(6)}}catch(e){}</script>
 <link rel="stylesheet" href="/src/style.css">
 <script type="application/ld+json">
 {
@@ -952,6 +952,6 @@
   </div>
 </dialog>
 
-<script type="module" src="/src/main.ts"></script>
+<script type="module" src="/src/entry.ts"></script>
 </body>
 </html>

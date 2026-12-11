@@ -43,6 +43,7 @@ import { paintConnection } from './ui/netConnection.ts';
 import type { Link } from './net/rtc.ts';
 import { LocalPad } from './net/localPad.ts';
 import './save/sections.ts';
+import { startToyCloud } from './save/cloud.ts';
 import { afterMatch } from './tasks/hook.ts';
 import { bindSaveUi } from './ui/saveUi.ts';
 import { bindResources } from './ui/resources.ts';
@@ -1667,6 +1668,7 @@ setNavStamps(openStamps);
 setNavHome(go => lobbyMode() ? openQuit('回到大厅？', '', '回到大厅', '留在这里', go) : openQuit('返回首页？', '', '返回首页', '留在这里', go));
 bindLooks();
 onInventory(() => select.syncSkins());
+startToyCloud(toast, () => select.refresh());
 /* 音乐库、自然播完换曲都会走这里：顶栏曲名、音量条、开打换曲开关跟着更新。 */
 onMusicChange(() => {
   ($('music-volume') as HTMLInputElement).value = String(Math.round(musicVolume() * 100));

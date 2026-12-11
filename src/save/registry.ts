@@ -31,13 +31,23 @@ export interface SaveSection<T> {
   summary(v: T): SummaryRow[];
   /** 导出成文件里的数据；返回 undefined 表示这段没内容，不写进文件。 */
   dump(v: T): unknown;
+  /** 云同步显式加入。可为云端选择更少的字段和不同的合并规则。 */
+  cloud?: true | Partial<Pick<CloudSection<T>, 'merge' | 'write' | 'dump'>>;
 }
 
+type CloudSection<T> = Pick<SaveSection<T>, 'id' | 'version' | 'read' | 'parse' | 'merge' | 'write' | 'dump'>;
 const sections: SaveSection<unknown>[] = [];
+const cloudSections = new Map<string, CloudSection<unknown>>();
 
 export function registerSection<T>(s: SaveSection<T>): void {
   if (sections.some(x => x.id === s.id)) throw new Error('save section registered twice: ' + s.id);
   sections.push(s as SaveSection<unknown>);
+  if (s.cloud) registerCloudSection(s.cloud === true ? s : { ...s, ...s.cloud });
+}
+
+export function registerCloudSection<T>(s: CloudSection<T>): void {
+  if (cloudSections.has(s.id)) throw new Error('cloud section registered twice: ' + s.id);
+  cloudSections.set(s.id, s as CloudSection<unknown>);
 }
 
 export const SAVE_GAME = 'moefighters';
@@ -45,6 +55,52 @@ export const SAVE_FORMAT = 1;
 const FOREIGN_KEY = 'mf.save.foreign';
 
 interface Packed { v: number; data: unknown }
+
+export function cloudSnapshot(): Record<string, Packed> {
+  const packed: Record<string, Packed> = {};
+  for (const s of cloudSections.values()) {
+    const data = s.dump(s.read());
+    if (data !== undefined) packed[s.id] = { v: s.version, data };
+  }
+  return packed;
+}
+
+export function mergeCloudSnapshots(snapshots: readonly Record<string, unknown>[]): Record<string, Packed> | null {
+  const parsed = new Map<string, unknown>();
+  for (const snapshot of snapshots) for (const [id, packed] of Object.entries(snapshot)) {
+    const section = cloudSections.get(id);
+    if (!section || !isRecord(packed) || packed.v !== section.version) return null;
+    const value = section.parse(packed.data, section.version);
+    if (value == null) return null;
+    parsed.set(id, parsed.has(id) ? section.merge(parsed.get(id), value) : value);
+  }
+  const result: Record<string, Packed> = {};
+  for (const [id, value] of parsed) {
+    const section = cloudSections.get(id)!;
+    const data = section.dump(value);
+    if (data !== undefined) result[id] = { v: section.version, data };
+  }
+  return result;
+}
+
+export function planCloudMerge(incoming: Record<string, unknown>): (() => boolean) | null {
+  const changed: (() => boolean)[] = [];
+  for (const [id, packed] of Object.entries(incoming)) {
+    const section = cloudSections.get(id);
+    if (!section || !isRecord(packed) || packed.v !== section.version) return null;
+    const parsed = section.parse(packed.data, section.version);
+    if (parsed == null) return null;
+    const local = section.read();
+    const merged = section.merge(local, parsed);
+    if (JSON.stringify(section.dump(local)) !== JSON.stringify(section.dump(merged))) {
+      changed.push(() => section.write(merged));
+    }
+  }
+  return () => {
+    for (const write of changed) if (!write()) throw new Error('local write');
+    return changed.length > 0;
+  };
+}
 
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 

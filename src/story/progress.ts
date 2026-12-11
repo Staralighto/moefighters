@@ -2,7 +2,7 @@
    进存档文件（registerSection），合并取并集。 */
 
 import { registerSection } from '../save/registry.ts';
-import { count, isRecord, onOtherTab, readJson, writeJson } from '../save/storage.ts';
+import { count, isRecord, onOtherTab, readJson, writeProgressJson } from '../save/storage.ts';
 import { ALL_STAGES, CHAPTERS } from './chapters.ts';
 
 const KEY = 'mf.story';
@@ -25,7 +25,7 @@ function parse(raw: unknown): StoryProgress {
 let cache = parse(readJson(KEY));
 const listeners = new Set<() => void>();
 onOtherTab(KEY, () => { cache = parse(readJson(KEY)); for (const f of listeners) f(); });
-function save(): void { writeJson(KEY, cache); for (const f of listeners) f(); }
+function save(): void { writeProgressJson(KEY, cache); for (const f of listeners) f(); }
 
 export function onStory(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn); }
 export const storyProgress = (): StoryProgress => cache;
@@ -68,14 +68,14 @@ registerSection<StoryProgress>({
   version: 1,
   read: () => cache,
   parse: raw => isRecord(raw) ? parse(raw) : null,
-  merge: (a, b) => {
-    const done = { ...a.done };
-    for (const [id, m] of Object.entries(b.done)) done[id] = (done[id] ?? 0) | m;
-    return { done, lead: a.lead, seen: Math.max(a.seen, b.seen) };
+  merge: (a, b) => ({ ...a, done: mergeDone(a.done, b.done), seen: Math.max(a.seen, b.seen) }),
+  cloud: {
+    merge: (a, b) => ({ ...a, done: mergeDone(a.done, b.done) }),
+    dump: v => Object.keys(v.done).length ? { done: v.done } : undefined,
   },
   // 导入存档后首页进度卡、地图要跟着刷新。
   write: v => {
-    if (!writeJson(KEY, v)) return false;
+    if (!writeProgressJson(KEY, v)) return false;
     cache = v;
     for (const f of listeners) f();
     return true;
@@ -87,3 +87,9 @@ registerSection<StoryProgress>({
   },
   dump: v => Object.keys(v.done).length ? v : undefined,
 });
+
+function mergeDone(local: StoryProgress['done'], incoming: StoryProgress['done']): StoryProgress['done'] {
+  const done = { ...local };
+  for (const [id, mask] of Object.entries(incoming)) done[id] = (done[id] ?? 0) | mask;
+  return done;
+}

@@ -1,5 +1,5 @@
 /* 印章册：战胜哪个人机角色，就获得哪个角色的印章；记录击败该角色的最高难度。
-   只存在本机浏览器的 localStorage，读写都包 try/catch，无痕模式下静默不记。
+   本机记录存 localStorage，无痕模式下静默降级。
    结算海报的「首次 · 大师」飘带、选人卡底边色条、印章册页面都从这里取数。 */
 
 import { BANDS, groupOf, groupOrder } from '../data/bands.ts';
@@ -8,6 +8,7 @@ import type { CharacterData } from '../data/types.ts';
 import type { FightGame } from '../game/game.ts';
 import { humanTeam, type MatchReport } from '../game/report.ts';
 import { assignFirst, loadImage } from '../assets/loader.ts';
+import { notifySaveChange, progressKey } from '../save/storage.ts';
 
 // v1 记的是玩家使用的角色，无法还原对手；保留原数据，不混入击败记录。
 const KEY = 'mf.stamps.v2';
@@ -24,7 +25,7 @@ let cachedRaw: string | null = null;
 export function readStamps(): Book {
   let book: Book = {};
   try {
-    const stored = localStorage.getItem(KEY);
+    const stored = localStorage.getItem(progressKey(KEY));
     if (cache && stored === cachedRaw) return cache;
     const raw = JSON.parse(stored ?? '{}') as unknown;
     if (raw && typeof raw === 'object') {
@@ -57,8 +58,9 @@ export function recordClear(id: string, d: number, rank: string): boolean {
   cache = book;
   try {
     const raw = JSON.stringify(book);
-    localStorage.setItem(KEY, raw);
+    localStorage.setItem(progressKey(KEY), raw);
     cachedRaw = raw;
+    notifySaveChange();
   } catch { /* 无痕模式：这局照常结算，只是不记 */ }
   return first;
 }

@@ -7,11 +7,11 @@ import type { FightGame } from '../game/game.ts';
 import type { Sfx } from '../audio/sfx.ts';
 import { chunk } from '../assets/chunk.ts';
 import type { MatchSetup } from '../ui/select.ts';
-import { earn } from '../save/wallet.ts';
+import { earnRewards } from '../save/wallet.ts';
 import { dressCharacter } from '../shop/state.ts';
 import { toast } from '../ui/toast.ts';
 import { ALL_STAGES, HEROES, chapterOf, difficultyOf, stageById, storyFoes, type Goal, type StoryStage } from './chapters.ts';
-import { recordClear, starCount, storyProgress } from './progress.ts';
+import { goalMask, recordClear, starCount, storyProgress } from './progress.ts';
 import { idOf, loadScript, type Script } from './script.ts';
 type Theatre = typeof import('./theatre.ts');
 const loadTheatre = () => chunk(() => import('./theatre.ts'));
@@ -85,9 +85,14 @@ export function goalsOf(s: StoryStage, game: FightGame): number {
 
 function reward(s: StoryStage, mask: number, preview = false): void {
   if (preview) { toast(`预览 · ${s.id} 演完（不记进度）`); return; }
-  const fresh = recordClear(s.id, mask);
-  const n = s.battle ? starCount(fresh) * 15 : fresh ? 20 : 0;
-  if (n > 0) { earn(n); toast(`${s.id} ${s.battle ? `新达成 ${starCount(fresh)} 个目标` : '首次观看'} · 星之碎片 +${n}`); }
+  const fresh = mask & ~goalMask(s.id);
+  const rewards = s.battle
+    ? [1, 2, 4].filter(bit => fresh & bit).map(bit => [`story:${s.id}:${bit}`, 15] as const)
+    : fresh ? [[`story:${s.id}`, 20] as const] : [];
+  if (rewards.length && !earnRewards(rewards)) { toast('本次剧情奖励尚未保存'); return; }
+  recordClear(s.id, mask);
+  const n = rewards.reduce((sum, [, amount]) => sum + amount, 0);
+  if (n > 0) toast(`${s.id} ${s.battle ? `新达成 ${starCount(fresh)} 个目标` : '首次观看'} · 星之碎片 +${n}`);
 }
 
 export interface StoryHooks {

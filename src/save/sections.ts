@@ -5,7 +5,7 @@ import { PLAYABLE_BY_ID } from '../data/characters.ts';
 import { readBest, writeBest, type ChallengeKind } from '../ui/challenge.ts';
 import { rankBetter } from '../ui/stamps.ts';
 import { registerSection } from './registry.ts';
-import { count, isRecord, readJson, writeJson } from './storage.ts';
+import { count, isRecord, readJson, writeJson, writeProgressJson } from './storage.ts';
 import './wallet.ts';
 
 /* ---- 印章：角色 id → 击败它的最高难度和评级。不认识的 id（新版本的角色）照样保留。 ---- */
@@ -29,6 +29,7 @@ function parseBook(raw: unknown): Book {
 registerSection<Book>({
   id: 'stamps',
   version: 1,
+  cloud: true,
   read: () => parseBook(readJson(STAMP_KEY)),
   parse: raw => isRecord(raw) ? parseBook(raw) : null,
   merge: (a, b) => {
@@ -39,7 +40,7 @@ registerSection<Book>({
     }
     return out;
   },
-  write: v => writeJson(STAMP_KEY, v),
+  write: v => writeProgressJson(STAMP_KEY, v),
   isEmpty: v => !Object.keys(v).length,
   summary: v => {
     const ids = Object.keys(v).filter(id => PLAYABLE_BY_ID.has(id));
@@ -48,13 +49,14 @@ registerSection<Book>({
   dump: v => Object.keys(v).length ? v : undefined,
 });
 
-/* ---- 无尽模式最高纪录（存在 cookie 里）。 ---- */
+/* ---- 无尽模式最高纪录。 ---- */
 type Best = Record<ChallengeKind, number>;
 const KINDS: ChallengeKind[] = ['climb', 'brawl'];
 
 registerSection<Best>({
   id: 'records',
   version: 1,
+  cloud: true,
   read: () => ({ climb: readBest('climb'), brawl: readBest('brawl') }),
   parse: raw => isRecord(raw) ? { climb: count(raw.climb, 0, 9999), brawl: count(raw.brawl, 0, 9999) } : null,
   merge: (a, b) => ({ climb: Math.max(a.climb, b.climb), brawl: Math.max(a.brawl, b.brawl) }),

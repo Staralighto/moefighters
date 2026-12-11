@@ -2,9 +2,10 @@
    商店、任务奖励、首场赠礼都往这里放；仓库从这里读。 */
 
 import { registerSection } from './registry.ts';
-import { isRecord, onOtherTab, readJson, writeJson } from './storage.ts';
+import { isRecord, onOtherTab, readJson, writeProgressJson } from './storage.ts';
 
 const KEY = 'mf.inventory';
+export const GIFT_FLAG = 'gift-finale';
 /** flags：一次性的事件记号（比如首场赠礼已领）。 */
 export interface Inventory { owned: string[]; equipped: Record<string, string>; flags: string[] }
 const ID = /^[a-z]+:[\w-]{1,48}$/;
@@ -26,7 +27,7 @@ export function onInventory(fn: () => void): () => void { listeners.add(fn); ret
 onOtherTab(KEY, () => { inv = parse(readJson(KEY)); for (const fn of listeners) fn(); });
 /** 写失败时内存保持原样，调用方可以重试。 */
 function commit(next: Inventory): boolean {
-  if (!writeJson(KEY, next)) return false;
+  if (!writeProgressJson(KEY, next)) return false;
   inv = next;
   for (const fn of listeners) fn();
   return true;
@@ -69,6 +70,13 @@ registerSection<Inventory>({
   read: () => inv,
   parse: raw => isRecord(raw) ? parse(raw) : null,
   merge: (a, b) => ({ owned: [...new Set([...a.owned, ...b.owned])], equipped: { ...b.equipped }, flags: [...new Set([...a.flags, ...b.flags])] }),
+  cloud: {
+    merge: (a, b) => ({ ...a, owned: [...new Set([...a.owned, ...b.owned])], flags: [...new Set([...a.flags, ...b.flags.filter(f => f === GIFT_FLAG)])] }),
+    dump: v => {
+      const flags = v.flags.filter(f => f === GIFT_FLAG);
+      return v.owned.length || flags.length ? { owned: [...v.owned].sort(), flags } : undefined;
+    },
+  },
   write: commit,
   isEmpty: v => !v.owned.length && !v.flags.length,
   summary: v => v.owned.length ? [{ label: '仓库物品', value: `${v.owned.length} 件` }] : [],

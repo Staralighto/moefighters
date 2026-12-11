@@ -1,9 +1,8 @@
-import { assertAllWritable, rasterSheet } from './sprite-guard.ts';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { SkillType } from '../src/data/types.ts';
 import { CELL, COMMON_COLS, COMMON_LABELS, COMMON_ROWS, PHASES, SPECIAL_COLS, SPECIAL_KEYS, SPECIAL_ROWS } from '../src/render/clips.ts';
-import { DIMS, NECK, headsTall, torsoPoints, torsoRadii, type Build, type Pt, SHEET_SCALE } from '../src/render/proportions.ts';
+import { DIMS, NECK, torsoPoints, torsoRadii, type Build, type Pt, SHEET_SCALE } from '../src/render/proportions.ts';
 
 /* Colour-block 市谷有咲: common 8×3, special 4×3 (U 认真模式 / I 才没有喜欢你呢 /
    O 脸靠的太近了 / L 无敌仓库大王), and the 256×256 box form picture. Standalone like
@@ -232,7 +231,14 @@ function boxSvg(): string {
     + `</svg>`;
 }
 
-const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'sprites', 'arisa');
-// box.png stays finished art and off this list. common and special are placeholders again.
-rasterSheet(join(dir, 'common.png'), commonSheet(), COMMON_COLS * CELL, COMMON_ROWS * CELL);
-rasterSheet(join(dir, 'special.png'), specialSheet(), SPECIAL_COLS * CELL, SPECIAL_ROWS * CELL);
+const svgAt = process.argv.indexOf('--svg');
+const out = svgAt >= 0 ? process.argv[svgAt + 1] : undefined;
+if (out) {
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'common.svg'), commonSheet());
+  writeFileSync(join(out, 'special.svg'), specialSheet());
+  writeFileSync(join(out, 'box.svg'), boxSvg());
+  console.log('wrote arisa svgs to ' + out);
+} else {
+  console.log('arisa sheets are finished art; use --svg <directory> to export pose references');
+}

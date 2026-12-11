@@ -37,6 +37,8 @@ import { drawAkoFx, drawAkoShot } from '../src/render/akoFx.ts';
 import { drawTomoeFx } from '../src/render/tomoeFx.ts';
 import { drawMayaFx, drawMayaShot } from '../src/render/mayaFx.ts';
 import { drawTsugumiFx, drawTsugumiShot } from '../src/render/tsugumiFx.ts';
+import { drawKasumiFx, drawKasumiShot } from '../src/render/kasumiFx.ts';
+import { markOn as kasumiMark, stickersOf as kasumiStickers } from '../src/game/kasumi.ts';
 import { effortOf } from '../src/game/tsugumi.ts';
 import { drawNijikaFx, drawNijikaShot, drawNijikaRollBack } from '../src/render/nijikaFx.ts';
 import { attackStance } from '../src/game/nijika.ts';
@@ -4993,13 +4995,13 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
   }
 }
 
-// kasumi: the star rain chains into itself, the beckon shoves hard, the hug roots for two
-// clean-hit-breakable seconds, and the wish star stuns without a hit counter
+// kasumi: 星星贴纸 tie the four moves together. The rain chains and leaves at most two stickers per cast; a foe who
+// stands on one tears it; the circle pulls them in for damage; the hug sticks one on the head instead of rooting; the
+// wish turns every sticker into a lead star and follows a head-marked target through the prayer.
 {
   const kasumi = ROSTER.findIndex(c => c.id === 'kasumi');
   assert.ok(kasumi >= 0, 'kasumi is on the roster');
   const data = ROSTER[kasumi];
-  assert.ok(data.view.kind === 'sprite', 'kasumi is a sprite');
   assert.ok(data.view.kind === 'sprite' && data.view.extras?.includes('/sprites/kasumi/star.png'), 'the star prop is preloaded');
 
   // U: the lane catches a standing target many times — the stars chain, they do not knock back
@@ -5007,83 +5009,153 @@ function dummy(g: FightGame) { g.fighters[1].controller = 1; return g.fighters[1
     const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
     p2.x = p1.x + 180; p2.facing = -1;
     const hp = p2.hp;
-    g.keyDown('KeyU'); run(g, 2.0);
+    g.attack(p1, 2); run(g, 2.0);
     assert.ok(g.projectiles.every(p => p.fx !== 'star'), 'the stars are all gone after the rain');
     assert.ok(p1.combo >= 6, `the rain chains, combo ${p1.combo}`);
     assert.ok(hp - p2.hp > 45 && hp - p2.hp < 115, `the rain lands for chip damage, lost ${hp - p2.hp}`);
-    // The stars carry no knockback; the only way out is the seven-hit combo escape, which pushes forward.
     assert.ok(p2.x >= p1.x + 170, 'the rain never drags the victim back');
+    assert.ok(kasumiStickers(p1).length <= 2, 'one rain leaves at most two stickers');
   }
-  // I: the beckon connects point-blank and shoves the victim far out
+  // U into an empty lane: two stickers; the floor holds five at most; standing on one tears it
   {
     const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
-    p2.x = p1.x + 80; p2.facing = -1;
-    const hp = p2.hp, x0 = p2.x;
-    g.keyDown('KeyI'); run(g, 1.4);
-    assert.ok(hp - p2.hp > 40 && hp - p2.hp < 80, `the beckon lands once, lost ${hp - p2.hp}`);
-    assert.ok(p2.x > x0 + 50, `the beckon shoves hard, moved ${p2.x - x0}`);
+    p1.x = 200; p1.facing = 1; p2.x = 900; p2.facing = -1;
+    g.attack(p1, 2); run(g, 2.0);
+    assert.equal(kasumiStickers(p1).length, 2, 'a missed rain leaves two stickers');
+    assert.equal(g.effects.filter(e => e.type === 'kasumi-sticker' && e.fighter === p1.id).length, 2, 'each sticker is drawn');
+    for (let i = 0; i < 2; i++) { p1.x = 330 + i * 130; p1.facing = 1; p1.cooldowns[2] = 0; g.attack(p1, 2); run(g, 2.0); }
+    assert.equal(kasumiStickers(p1).length, 5, 'the floor holds five stickers at most');
+    const m = kasumiStickers(p1)[0];
+    p2.x = m.v!; p2.y = FLOOR;
+    run(g, .05);
+    assert.equal(kasumiStickers(p1).length, 4, 'a foe standing on a sticker tears it');
+    assert.ok(g.effects.some(e => e.type === 'kasumi-tear'), 'the tear shows');
   }
-  // O: the hug pins six nuzzles, then roots for two seconds that two clean hits shake off
+  // I: the circle pulls in nearby stickers, ten damage each; without any it is the plain strike
+  {
+    const strike = (stickers: number) => {
+      const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
+      p1.x = 300; p1.facing = 1; p2.x = 380; p2.facing = -1;
+      for (let i = 0; i < stickers; i++) addMod(p1, 'sticker', 8, { tag: 'k' + (i + 1), v: 200 + i * 30, acc: i + 1 });
+      const hp = p2.hp, x0 = p2.x;
+      g.attack(p1, 3); run(g, 1.2);
+      return { dmg: hp - p2.hp, moved: p2.x - x0, left: kasumiStickers(p1).length, g };
+    };
+    const plain = strike(0), full = strike(3);
+    assert.ok(plain.dmg > 35 && plain.dmg < 62, `the plain circle lands once, lost ${plain.dmg}`);
+    assert.ok(plain.moved > 50, `the circle shoves hard, moved ${plain.moved}`);
+    assert.ok(full.dmg - plain.dmg > 20 && full.dmg - plain.dmg < 42, `three stickers add thirty, ${full.dmg - plain.dmg}`);
+    assert.equal(full.left, 0, 'the stickers are spent');
+  }
+  // O: six nuzzles, no root, and a sticker on the head that lasts eight seconds
   {
     const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
     p2.x = p1.x + 90; p2.facing = -1;
     const hp = p2.hp;
-    g.keyDown('KeyO'); run(g, 1.6);
+    g.attack(p1, 4); run(g, 1.6);
     assert.equal(p1.combo, 6, `six nuzzles connect, combo ${p1.combo}`);
     assert.ok(hp - p2.hp > 55, `the hug dealt ${hp - p2.hp}`);
-    assert.ok(p2.root > 1.4 && p2.root <= 2.01, `the hug roots two seconds, left ${p2.root}`);
-    assert.equal(p2.rootBreak, 2, 'the hug root breaks on two clean hits');
+    assert.equal(p2.root, 0, 'the hug no longer roots');
+    const mark = kasumiMark(p2, p1);
+    assert.ok(mark && mark.left > 6 && mark.left <= 8, `the head sticker holds, left ${mark?.left}`);
+    run(g, .05);
+    assert.ok(g.effects.some(e => e.type === 'kasumi-tag' && e.follow === p2.id), 'the head sticker is drawn on them');
   }
-  // the hug root itself shakes off after two clean hits (measured away from the cast, whose
-  // seventh hit hands the victim the combo escape instead)
-  {
-    const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
-    p2.x = p1.x + 90; p2.facing = -1;
-    hit(g, p1, p2, { ...data.skills[4], root: 2, rootPin: true }, { hit: new Set() });
-    run(g, 1.4);
-    assert.ok(p2.root > 0, `the hug root survives one clean hit, left ${p2.root}`);
-    hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
-    assert.ok(p2.root > 0, 'one hit does not break the hug root');
-    hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
-    assert.equal(p2.root, 0, 'two clean hits break the hug root');
-  }
-  // L: the prayer marks the spot, then the star stuns without a hit counter
+  // L: the prayer marks the spot, then the star bypasses guard and stuns without a hit counter
   {
     const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
     p2.x = p1.x + 200; p2.facing = -1;
+    g.keyDown('ArrowDown'); run(g, .1);
+    assert.ok(p2.blocking, 'the target is holding guard');
+    const guard = p2.guard;
     p1.energy = p1.energyMax;
-    g.keyDown('KeyL'); run(g, .4);
-    assert.ok(g.effects.some(e => e.type === 'wish-mark'), 'the prayer pins a landing tell');
-    assert.equal(g.projectiles.some(p => p.fx === 'star-fall'), false, 'the star waits for the prayer');
+    g.attack(p1, 5); run(g, .4);
+    assert.ok(g.effects.some(e => e.type === 'kasumi-mark'), 'the prayer pins a landing tell');
+    assert.ok(g.effects.some(e => e.type === 'kasumi-sky'), 'the constellation is up');
+    assert.equal(g.projectiles.some(p => p.fx === 'kasumi-fall'), false, 'the star waits for the prayer');
     run(g, .65);
-    const fall = g.projectiles.find(p => p.fx === 'star-fall');
+    const fall = g.projectiles.find(p => p.fx === 'kasumi-fall');
     assert.ok(fall, 'the star drops after the prayer');
-    assert.ok(fall!.vx > 0, `the star rides the rain's diagonal, vx ${fall!.vx}`);
-    assert.ok(fall!.x < p2.x, 'the star enters up-left of the pinned spot');
+    assert.ok(fall!.vx > 0 && fall!.x < p2.x, 'the star rides the rain diagonal from up-left');
+    assert.equal(g.projectiles.filter(p => p.fx === 'kasumi-lead').length, 0, 'no stickers, no lead stars');
     const hp = p2.hp;
-    run(g, .8);
-    const pulse = g.effects.find(e => e.type === 'star-pulse');
-    assert.ok(pulse, 'the landing stamps an impact pulse');
-    assert.ok(Math.abs((pulse!.radius ?? 0) - 336) < .01, `the pulse swells to 70% of the star, saw ${pulse!.radius}`);
-    run(g, 1.15);
-    assert.ok(g.projectiles.every(p => p.fx !== 'star-fall'), 'the star landed and burst');
+    run(g, .9);
+    assert.ok(g.projectiles.every(p => p.fx !== 'kasumi-fall'), 'the star landed and burst');
+    assert.ok(g.effects.some(e => e.type === 'kasumi-burst'), 'the landing shows');
+    assert.ok(g.effects.some(e => e.type === 'kasumi-crater'), 'the crater stays a while');
+    run(g, 1.0);
     assert.ok(hp - p2.hp > 150, `the star dealt ${hp - p2.hp}`);
-    assert.ok(p2.root > 1.2 && p2.root <= 3.01, `the stun holds three seconds, left ${p2.root}`);
-    assert.equal(p2.rootLevel, 'move', 'the stun is the move tier, not the time stop');
+    assert.equal(p2.guard, guard, 'the giant star bypasses the guard meter');
+    assert.ok(p2.root > 1 && p2.root <= 3.01, `the stun holds three seconds, left ${p2.root}`);
     assert.equal(p2.rootBreak, 0, 'the stun has no hit counter');
-    hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
-    hit(g, p1, p2, p1.data.skills[0], { hit: new Set() });
-    assert.ok(p2.root > 0, 'the stun ignores clean hits until the clock lifts it');
   }
-  // clips: the strum cycles the U column, the hug reads O, the prayer reads L
+  // L with stickers and a head mark: every one becomes a lead star; the landing follows the marked target
+  {
+    const g = newGame(kasumi, at('test-heavy')); const [p1, p2] = g.fighters; dummy(g);
+    p1.x = 200; p1.facing = 1; p2.x = 420; p2.facing = -1;
+    g.keyDown('ArrowDown'); run(g, .1);
+    assert.ok(p2.blocking, 'the marked target is holding guard');
+    const guard = p2.guard;
+    for (let i = 0; i < 3; i++) addMod(p1, 'sticker', 8, { tag: 'k' + (i + 1), v: 120 + i * 20, acc: i + 1 });
+    addMod(p2, 'starmark', 8, { from: p1.id });
+    p1.energy = p1.energyMax;
+    const hp = p2.hp;
+    g.attack(p1, 5); run(g, .3);
+    assert.equal(kasumiStickers(p1).length, 0, 'the stickers go up');
+    assert.equal(kasumiMark(p2, p1), undefined, 'the head sticker goes up too');
+    p2.x = 700;
+    run(g, .75);
+    assert.equal(g.projectiles.filter(p => p.fx === 'kasumi-lead').length, 4, 'four stickers, four lead stars');
+    const fall = g.projectiles.find(p => p.fx === 'kasumi-fall')!;
+    assert.ok(Math.abs(fall.x + fall.vx * ((FLOOR - 70 - fall.y) / fall.vy) - 700) < 2, 'the landing followed the marked target');
+    run(g, 1.9);
+    assert.ok(hp - p2.hp > 210, `leads and star dealt ${hp - p2.hp}`);
+    assert.equal(p2.guard, guard, 'the lead stars bypass the guard meter too');
+    assert.ok(p2.root > 1, 'the star roots');
+  }
+  // clips: the rain reads U, the hug reads O, the prayer reads L
   {
     const pf = previewFighter(data, 0);
     pf.attack = { skill: data.skills[2], index: 2, serial: 1, t: .3, emitted: false, shots: 1, burst: 0, hit: new Set(), endure: 0, liftAt: 0, tossAt: 0, hold: -1, anchor: 0 };
-    assert.equal(clipFor(pf).col, 0, 'the strum reads column U');
+    assert.equal(clipFor(pf).col, 0, 'the rain reads column U');
     pf.attack = { skill: data.skills[4], index: 4, serial: 2, t: .5, emitted: false, shots: 2, burst: 0, hit: new Set(), endure: 0, liftAt: 0, tossAt: 1, hold: 3, anchor: 0 };
     assert.equal(clipFor(pf).col, 2, 'the hug reads column O');
     pf.attack = { skill: data.skills[5], index: 5, serial: 3, t: .5, emitted: false, shots: 1, burst: 0, hit: new Set(), endure: 0, liftAt: 0, tossAt: 0, hold: -1, anchor: 0 };
     assert.equal(clipFor(pf).col, 3, 'the prayer reads column L');
+  }
+  // Every picture draws and restores the canvas.
+  {
+    let depth = 0;
+    const methods = new Map<string, (...args: unknown[]) => unknown>();
+    const ctx = new Proxy({ globalAlpha: 1 } as Record<string, unknown>, {
+      get(o, key: string) {
+        if (key in o) return o[key];
+        if (!methods.has(key)) methods.set(key, (...args: unknown[]) => {
+          for (const value of args) if (typeof value === 'number') assert.ok(Number.isFinite(value), `Kasumi ${key} stays finite`);
+          if (key === 'save') depth++;
+          if (key === 'restore') depth--;
+          if (key === 'arc') assert.ok(Number(args[2]) >= 0, 'Kasumi arc radius');
+          if (key === 'ellipse') assert.ok(Number(args[2]) >= 0 && Number(args[3]) >= 0, 'Kasumi ellipse radii');
+          if (key === 'createLinearGradient' || key === 'createRadialGradient') return { addColorStop() {} };
+        });
+        return methods.get(key);
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const types = ['star-pop', 'hug', 'kasumi-sticker', 'kasumi-tear', 'kasumi-fly', 'kasumi-ring', 'kasumi-poppa', 'kasumi-hug', 'kasumi-slap',
+      'kasumi-tag', 'kasumi-night', 'kasumi-sky', 'kasumi-rise', 'kasumi-mark', 'kasumi-beat', 'kasumi-lead-pop', 'kasumi-burst',
+      'kasumi-crater', 'kasumi-lit', 'kasumi-impact'];
+    for (const lite of [false, true]) for (const dir of [-1, 1]) for (const type of types) {
+      for (let i = 0; i <= 24; i++) {
+        const e = { type, x: 450, y: FLOOR, color: '#FF5522', max: 1.3, life: 1.3 - i * 1.3 / 24, radius: 190, dir, n: i % 7, hit: i % 2 === 0, t0: .9, tx: 160, ty: -200, fighter: i % 3 ? 0 : -1 };
+        assert.ok(drawKasumiFx(ctx, e, lite), `Kasumi draws ${type}`);
+        assert.equal(depth, 0, 'Kasumi restores the canvas after ' + type);
+      }
+    }
+    for (const fx of ['star', 'kasumi-lead', 'kasumi-fall']) for (let i = 0; i <= 10; i++) {
+      const p = { fx, x: 300, y: 100 + i * 30, vx: 220, vy: 620, age: i * .1, size: fx === 'kasumi-fall' ? 480 : 46 } as unknown as Parameters<typeof drawKasumiShot>[1];
+      assert.ok(drawKasumiShot(ctx, p, i % 2 === 0), `Kasumi draws the ${fx} shot`);
+      assert.equal(depth, 0, 'Kasumi restores the canvas after the shot');
+    }
   }
 }
 
@@ -15384,4 +15456,80 @@ await checkHub();
     else g.localStorage = prevStorage;
   }
 }
+// Toy cloud storage restores durable progress without touching local settings or live runs.
+{
+  const { syncCloud } = await import('../src/save/cloud.ts');
+  const { connectCloud } = await import('../src/save/cloudSession.ts');
+  const { RADIO_SAVE_KEY } = await import('../src/cards/radioProgress.ts');
+  const { restoreRadioUnlocks } = await import('../src/cards/save.ts');
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const storage = g.localStorage;
+  const local = new Map<string, string>();
+  let remote: Record<string, string> = { other_feature: 'keep' };
+  let writes = 0;
+  const toy = {
+    async getCloudStorage() { return { ...remote }; },
+    async setCloudStorage(items: Record<string, string>) { writes++; remote = { ...remote, ...items }; },
+    async removeCloudStorage(keys: string[]) { for (const key of keys) delete remote[key]; },
+  };
+  g.localStorage = { getItem: (key: string) => local.get(key) ?? null, setItem: (key: string, value: string) => { local.set(key, value); } };
+  try {
+    const session = await connectCloud(toy);
+    writes = 0;
+    const stamps = Object.fromEntries(PUBLIC_ROSTER.map(c => [c.id, { d: 2, rank: 'S' }]));
+    local.set('mf.stamps.v2', JSON.stringify(stamps));
+    local.set(RADIO_SAVE_KEY, JSON.stringify({ version: 1, difficulty: 3, unlocked: 4, collected: ['static-radio'], active: { local: 'only' } }));
+    local.set('mf-challenge-run', 'local run');
+    equip('frame', 'frame:gold');
+    earn(20);
+    const sent = await syncCloud(session);
+    assert.ok(Object.keys(remote).length >= 4 && Object.keys(remote).length <= 128
+      && Object.values(remote).every(v => new TextEncoder().encode(v).length <= 1024), 'multi-chunk cloud writes fit Toy limits');
+    assert.equal(remote.other_feature, 'keep', 'cloud upsert preserves unrelated keys');
+    const sentSections = JSON.parse(sent.payload);
+    assert.deepEqual(sentSections.radio.data, { collected: ['static-radio'], unlocked: 4 }, 'only long-term radio progress is uploaded');
+    assert.ok(!sentSections.inventory?.data.equipped && !sentSections.controls && !sent.payload.includes('local run'), 'settings and live endless runs stay local');
+    await syncCloud(session);
+    assert.equal(writes, 1, 'a matching cloud snapshot makes no write');
+
+    const balance = shards();
+    spend(7);
+    await syncCloud(session);
+    assert.equal(shards(), balance - 7, 'the stale cloud balance does not undo a local purchase');
+
+    const active = JSON.stringify({ version: 1, difficulty: 1, unlocked: 1, collected: [], active: { local: 'continue' } });
+    local.delete('mf.stamps.v2');
+    local.set(RADIO_SAVE_KEY, active);
+    assert.equal((await syncCloud(session)).restored, true, 'an existing cloud snapshot restores local progress');
+    const restoredStamps = Object.entries(JSON.parse(local.get('mf.stamps.v2')!)).sort();
+    assert.deepEqual(restoredStamps, Object.entries(stamps).sort(), 'the entire stamp collection round trips across chunks');
+    const radio = parseRadioSave(active);
+    restoreRadioUnlocks(radio);
+    assert.deepEqual([radio.unlocked, radio.collected, radio.difficulty], [4, ['static-radio'], 1], 'radio recovery exposes unlocks and respects local difficulty');
+    assert.equal(local.get(RADIO_SAVE_KEY), active, 'cloud recovery leaves the live radio checkpoint intact');
+    assert.equal(local.get('mf-challenge-run'), 'local run', 'cloud recovery leaves the live endless checkpoint intact');
+    assert.equal(equipped('frame'), 'frame:gold', 'cloud recovery leaves local equipment intact');
+
+    const valid = { ...remote };
+    const previousWrites = writes;
+    const part = Object.keys(remote).find(key => key.startsWith('mf3_'))!;
+    remote[part] = remote[part].slice(1);
+    assert.ok(await syncCloud(session).then(() => false, () => true), 'a corrupt chunk blocks reconciliation');
+    remote = { ...valid, mf_save: JSON.stringify({ v: 3 }) };
+    assert.ok(await syncCloud(session).then(() => false, () => true), 'an unfamiliar cloud format blocks reconciliation');
+    assert.equal(writes, previousWrites, 'damaged or newer cloud snapshots are never overwritten');
+
+    remote = { ...valid };
+    for (let i = Object.keys(remote).length; i < 128; i++) remote[`other_${i}`] = 'occupied';
+    const moreStamps = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`future-${i}`, { d: 2, rank: 'S' }]));
+    local.set('mf.stamps.v2', JSON.stringify({ ...stamps, ...moreStamps }));
+    assert.ok(await syncCloud(session).then(() => false, () => true), 'a full Toy quota rejects growth instead of writing a partial save');
+    assert.equal(writes, previousWrites, 'running out of cloud space preserves the last complete snapshot');
+  } finally {
+    if (storage === undefined) delete g.localStorage;
+    else g.localStorage = storage;
+  }
+}
+const toyRegression = './toy-save-regression.mjs';
+await import(toyRegression);
 console.log('selfcheck ok');

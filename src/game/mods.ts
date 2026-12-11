@@ -93,7 +93,11 @@ export type ModKind =
   /** 幻梦的纠缠: the red thread on this body; from is 莫菲丝, acc counts down to the next tick (game/morpheus.ts). */
   | 'tether'
   /** 美梦的邀请: records whose bubble put this fighter to sleep for 噩梦惊醒. */
-  | 'dream';
+  | 'dream'
+  /** 星星贴纸: on 户山香澄, one per sticker on the floor; tag names it, v is its x, acc its serial (game/kasumi.ts). */
+  | 'sticker'
+  /** 贴贴: the star sticker 户山香澄 stuck on this head; from is her. 星之鼓动 follows it (game/kasumi.ts). */
+  | 'starmark';
 
 /**
  * One running buff.

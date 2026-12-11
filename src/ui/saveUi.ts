@@ -2,6 +2,7 @@
 
 import { hasFlag, setFlag } from '../save/inventory.ts';
 import { currentRows, exportSave, optionalSections, planImport, saveFileName, type ImportPlan, type SummaryRow } from '../save/registry.ts';
+import { guestSave } from '../save/guestSave.ts';
 import { toast } from './toast.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -44,7 +45,7 @@ export function hintExportOnce(): void {
   bar.className = 'export-hint';
   bar.setAttribute('role', 'status');
   const text = document.createElement('span');
-  text.textContent = '进度在这台设备上。可以到设置里导出一份存档。';
+  text.textContent = '可以到设置里导出一份本机存档。';
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '知道了';
@@ -86,7 +87,7 @@ export function bindSaveUi(openDialog: (d: HTMLDialogElement) => void): void {
     const when = stamp(plan.savedAt);
     const note = plan.fresh
       ? '<p class="save-note save-safe">这台设备上还没有游戏记录，导入只会把存档里的进度放进来，不会弄丢或弄坏任何东西。</p>'
-      : '<p class="save-note">存档会和这台设备上的进度合并：解锁过的都保留，数字取较大的一边。</p>';
+      : '<p class="save-note">已解锁内容和纪录会与本机进度合并。碎片按存档中的收支记录合并。</p>';
     const broken = plan.broken ? `<p class="save-note">存档里有 ${plan.broken} 部分已损坏，已跳过，其余照常导入。</p>` : '';
     const fine = plan.fresh ? '' : '<p class="save-fine">如果不放心，可以先<button type="button" class="save-link" id="save-backup">导出</button>一份现在的进度备份，以便找回。</p>';
     show('导入存档', (when ? `<p class="save-when">存档时间 ${when}</p>` : '') + table(plan.rows, '导入后') + note + broken + fine, '确认导入', () => {
@@ -121,6 +122,30 @@ export function bindSaveUi(openDialog: (d: HTMLDialogElement) => void): void {
   ok.onclick = () => onOk?.();
   $('save-cancel').onclick = () => dialog.close();
   $('close-save').onclick = () => dialog.close();
+
+  const migrate = guestSave();
+  if (migrate) {
+    const bar = document.createElement('div');
+    bar.className = 'export-hint';
+    const text = document.createElement('span');
+    text.textContent = '这台设备有未绑定的存档。';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = '导入本机进度';
+    open.onclick = () => show('导入本机进度', '<p class="save-note">未绑定的本机进度会合并到当前 B 站账号，并同步到该账号的云端。</p>', '合并到当前账号', () => {
+      ok.disabled = true;
+      void migrate().then(ok => {
+        if (ok) { bar.remove(); dialog.close(); toast('已合并本机进度'); }
+        else toast('本机进度尚未合并');
+      }).finally(() => { ok.disabled = false; });
+    });
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '稍后';
+    close.onclick = () => bar.remove();
+    bar.append(text, open, close);
+    document.body.append(bar);
+  }
 
   try {
     if (sessionStorage.getItem(IMPORTED)) {

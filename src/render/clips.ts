@@ -1123,6 +1123,36 @@ export const TSUGUMI_KEY_STEP = 44;
 /** 平凡之星 on the attack clock: night is up at 0; she points at `point`, the stars gather until `fall`, the meteor
  *  lands at `land`; one small star every TSUGUMI_STAR_GAP after that, the big one `finale` after the last; `nod`. */
 export const TSUGUMI_STAR = { point: .45, fall: 1.0, land: 1.3, finale: .12, nod: 2.05 } as const;
+
+/* ---- 户山香澄: shared by src/game/kasumi.ts and render/kasumiFx.ts ---- */
+export const KASUMI_STAR_SRC = '/sprites/kasumi/star.png';
+/** 星星贴纸: at most this many on the floor per 香澄 (the oldest goes first), each lasting KASUMI_STICKER_LIFE; one
+ *  小星星 cast leaves at most KASUMI_STICKER_PER_CAST. 贴贴 sticks one on the head for KASUMI_TAG_LIFE. */
+export const KASUMI_STICKER_MAX = 5;
+export const KASUMI_STICKER_PER_CAST = 2;
+export const KASUMI_STICKER_LIFE = 8;
+export const KASUMI_TAG_LIFE = 8;
+/** Poppin'Party: 香澄 多惠 里美 沙绫 有咲, in roster colours. */
+export const KASUMI_PPP: readonly string[] = ['#FF5522', '#0077DD', '#FF55BB', '#FFCC11', '#AA66DD'];
+/** 小星星 and 星之鼓动 ride one down-right diagonal (vx / vy). */
+export const KASUMI_SLANT = 340 / 520;
+/** 星之鼓动: the giant star's fall speed and its start height; it lands (bottom of the hit box) at FLOOR - 70. */
+export const KASUMI_WISH_FALL = 620;
+export const KASUMI_WISH_TOP = -90;
+/** Seconds before the landing of the two heart beats (星之鼓动's 「咚——咚」). */
+export const KASUMI_BEATS: readonly number[] = [.46, .2];
+const KASUMI_SKY_Y = 128;
+/** Point i of an n-point constellation strung from over 香澄 (x0) to over the landing (x1). The chain arcs up in the
+ *  middle and never spans less than a third of the stage, so a close cast still reads as a constellation. */
+export function kasumiStar(x0: number, x1: number, i: number, n: number): { x: number; y: number } {
+  const d = Math.sign(x1 - x0) || 1;
+  const mid = (x0 + x1) / 2;
+  const span = Math.max(Math.abs(x1 - x0), 320);
+  const a = Math.min(Math.max(mid - d * span / 2, 70), 890), b = Math.min(Math.max(mid + d * span / 2, 70), 890);
+  const u = n > 1 ? i / (n - 1) : .5;
+  const wob = Math.sin(i * 2.7 + 1.3) * 18;
+  return { x: a + (b - a) * u + Math.cos(i * 1.9) * 10, y: KASUMI_SKY_Y + 34 - Math.sin(u * Math.PI) * 58 + wob };
+}
 export const TSUGUMI_STAR_GAP = .07;
 export const TSUGUMI_STAR_MIN = 3;
 /** 冰川夹心: squeezed from both sides — narrow and a little tall, springing back as the mod runs out. */

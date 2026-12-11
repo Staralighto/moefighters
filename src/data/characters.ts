@@ -659,7 +659,7 @@ export const ROSTER: CharacterData[] = [
     bands: ['poppin-party'],
     ...stats('beat'),
     view: {
-      kind: 'sprite', common: '/sprites/kasumi/common.png', special: '/sprites/kasumi/special.png', height: 181,
+      kind: 'sprite', common: '/sprites/kasumi/common.png', special: '/sprites/kasumi/special.png', height: 176, lift: 5,
       extras: ['/sprites/kasumi/star.png'],
     },
     skills: [
@@ -669,25 +669,24 @@ export const ROSTER: CharacterData[] = [
         damage: 11, count: 10, interval: .12, size: 46, start: .2, duration: 1.6, cd: 2.5, life: 1.2,
         knock: 0, gain: 2, fx: 'star',
         floor: 'pop',
-        brief: '斜落十颗高速星雨；命中连环{硬直}', detail: '召出十颗高速星弹斜落身前区域；命中造成的{硬直}易被后续星弹连续衔接',
+        brief: '斜落十颗星雨连环{硬直}；落空化作星星贴纸', detail: '召出十颗高速星弹斜落身前区域，命中{硬直}可连续衔接；落空的星弹贴在地面成为星星贴纸，每次至多两张，目标踩上即撕下',
       }),
       skill(3, 'heavy', 'PoPiPa！', {
-        damage: 62, range: 135, knock: 520, start: .24, duration: .6, cd: 4.5, fx: 'poppa',
-        brief: '摆出圆阵蓄力一击；命中强{击退}', detail: '摆出圆阵起手动作并重击身前；命中强{击退}目标',
+        damage: 50, range: 135, knock: 520, start: .24, duration: .6, cd: 4.5, fx: 'poppa',
+        brief: '五色圆阵收拢贴纸重击；命中强{击退}', detail: '摆出五色圆阵，吸收身旁至多五张星星贴纸并重击身前，每张伤害 +10；命中强{击退}目标',
       }),
       skill(4, 'grab', '贴贴', {
         damage: 14, range: 95, speed: 520, start: .18, duration: 1.7, cd: 8,
         knock: 0, gain: 2, fx: 'hug',
         hold: { lunge: .3, reach: 50, beats: 6, gap: .16 },
         react: { kind: 'pin', stun: .22, holdStill: true },
-        finale: { root: 2, rootPin: true },
-        brief: '{突进}{抓投}六连拥抱，末段{定身}', detail: '向前{突进}{抓投}目标并连击六段；末段施加{定身} 2 秒',
+        brief: '{突进}{抓投}六连拥抱；末段贴上星星贴纸', detail: '向前{突进}{抓投}目标并连击六段；末段在目标头顶贴上星星贴纸 8 秒，星之鼓动据此追踪落点',
       }),
       skill(5, 'projectile', '星之鼓动', {
         cost: 125, damage: 195, size: 480, start: 1.0, duration: 1.4, life: 3, knock: 0, gain: 0, fx: 'wish',
-        contact: 'pass', solid: false,
+        contact: 'pass', solid: false, noBlock: true,
         root: 3, rootBreak: 0, rootPin: true,
-        brief: '祈愿召唤巨星坠落；命中长效{定身}', detail: '祈愿 1 秒标记落点后降下半屏宽巨星；命中施加{定身} 3 秒（不受击解除）',
+        brief: '贴纸召来巨星并{定身}；{不可格挡}', detail: '祈愿 1 秒标记落点，贴纸化作先导星，随后降下半屏巨星；追踪头顶贴纸，命中{定身} 3 秒（受击不解除）；{不可格挡}',
       }),
     ],
   },
@@ -698,7 +697,7 @@ export const ROSTER: CharacterData[] = [
     // Neutral on purpose: the frenzy clock only drives the box form's king sheet swap.
     frenzy: { rate: 1, rangeMul: 1, cdMul: 1, chain: false, time: 7 },
     view: {
-      kind: 'sprite', common: '/sprites/arisa/common.png', special: '/sprites/arisa/special.png', height: 175,
+      kind: 'sprite', common: '/sprites/arisa/common.png', special: '/sprites/arisa/special.png', height: 175, lift: 5,
       box: '/sprites/arisa/box.png',
     },
     skills: [

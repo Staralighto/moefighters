@@ -13,7 +13,8 @@ export interface MusouCharRecord {
   clear: boolean;
 }
 
-const KEY = 'mf.musou.records.v1';
+export const MUSOU_RECORDS_KEY = 'mf.musou.records.v1';
+const KEY = MUSOU_RECORDS_KEY;
 const RANK_ORDER: Record<MusouRank, number> = { C: 0, B: 1, A: 2, S: 3 };
 const CHAR_IDS = new Set(PUBLIC_ROSTER.map(c => c.id));
 type Records = Record<string, MusouCharRecord>;
@@ -56,6 +57,14 @@ function merge(local: Records, incoming: Records): Records {
   return out;
 }
 
+export function importMusouRecords(raw: unknown): boolean {
+  const records = parseRecords(raw);
+  if (!records) return true;
+  const local = readMusouRecords();
+  const merged = merge(local, records);
+  return JSON.stringify(merged) === JSON.stringify(local) || writeJson(KEY, merged);
+}
+
 /** 合并并保存本角色的音浪无双最佳成绩；若破了任一核心纪录（评级/Boss/击破/连破）返回 true。 */
 export function recordMusouRun(charId: string, run: MusouCharRecord): boolean {
   if (!CHAR_IDS.has(charId) || !validRecord(run)) return false;
@@ -77,7 +86,7 @@ registerSection<Records>({
   read: readMusouRecords,
   parse: parseRecords,
   merge,
-  write: v => writeJson(KEY, merge(readMusouRecords(), v)),
+  write: importMusouRecords,
   isEmpty: v => !Object.keys(v).length,
   summary: v => {
     const played = Object.keys(v).filter(id => CHAR_IDS.has(id));

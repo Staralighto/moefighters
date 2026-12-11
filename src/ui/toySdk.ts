@@ -27,6 +27,9 @@ export interface AuthorProfileResp {
 
 export interface ToySdk {
   isSupport?(ability: string): Promise<boolean>;
+  getCloudStorage?(keys?: string[]): Promise<Record<string, string>>;
+  setCloudStorage?(items: Record<string, string>): Promise<void>;
+  removeCloudStorage?(keys: string[]): Promise<void>;
   getAuthorRelation?(): Promise<AuthorRelationResp>;
   getAuthorProfile?(): Promise<AuthorProfileResp>;
   getUserProfile?(): Promise<{ nickname?: string; avatar?: string; toyOpenId?: string }>;

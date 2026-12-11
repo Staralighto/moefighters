@@ -18,6 +18,7 @@ import './lisa.ts';
 import './himari.ts';
 import './tomoe.ts';
 import './tsugumi.ts';
+import './kasumi.ts';
 import './nijika.ts';
 import './kita.ts';
 import './shiori.ts';
@@ -248,18 +249,6 @@ const CROWN_WAVES = 5;
 const CROWN_R0 = 230, CROWN_R1 = 330;
 const CROWN_D0 = 14, CROWN_D1 = 20;
 const CROWN_K0 = 420, CROWN_K1 = 600;
-/** 小星星: the rain lane runs ahead of her; every star rides the same down-right diagonal
-    (steeper than wide, so the drift back toward the lane stays readable). Lanes overlap on
-    purpose: the second sweep sits half a spacing off the first, so anyone standing inside
-    the lane eats most of the rain. */
-const STAR_SPACING = 56;
-const STAR_VX = 340, STAR_VY = 520;
-/** 星之鼓动: the star lands where the wish pinned it; the blast radius is the stun radius. */
-const WISH_RADIUS = 190;
-const WISH_FALL = 620;
-/** The giant star rides the rain's own diagonal: it enters up-left of the mark and slides
-    down-right onto it, so the smash reads as the 小星星 rain's big sister. */
-const WISH_SLANT = STAR_VX / STAR_VY;
 /** Multi-swing melee stamp offsets, cycled per swing. Constant: rebuilding it per step was pure churn. */
 const SWING_RING = [
   { x: 76, y: -74, dir: 1 },
@@ -1280,25 +1269,6 @@ function fugaBurst(g: FightGame, p: Projectile, owner: Fighter | undefined): voi
   for (const o of g.fighters) {
     if (o.hp <= 0 || o.echo) continue;
     if (Math.hypot(o.x - p.x, (o.y - 83) - p.y) < FUGA_RADIUS) hit(g, owner, o, sk, { hit: hitSet }, p.x);
-  }
-}
-
-/** 星之鼓动: the landing is the one damage event. The blast roots what it catches; the direct
-    hit while falling shares the projectile's hit set, so nobody pays twice. */
-function wishBurst(g: FightGame, p: Projectile, owner: Fighter | undefined): void {
-  g.effect('star-burst', p.x, FLOOR - 60, p.color, .55, { radius: WISH_RADIUS });
-  // The landing stamps a ghost of the star itself, swelling once like kokoro's smile pulse.
-  g.effect('star-pulse', p.x, FLOOR - 60, p.color, .32, { radius: p.size * .7 });
-  g.shake = 16;
-  g.flash = Math.max(g.flash, .3);
-  g.sparks(p.x, FLOOR - 60, '#ffd257', 44, 1.8);
-  if (!owner || owner.hp <= 0) return;
-  const sk = { ...p.skill, knock: 0 };
-  for (const o of g.opponents(owner)) {
-    if (o.hp <= 0 || isInvulnerable(o)) continue;
-    if (Math.abs(o.x - p.x) < WISH_RADIUS && Math.abs((o.y - 83) - (FLOOR - 60)) < 150) {
-      hit(g, owner, o, sk, { hit: p.hit }, p.x);
-    }
   }
 }
 
@@ -2567,28 +2537,6 @@ function step_compose(g: FightGame, f: Fighter, a: Attack, dt: number): void {
   }
 }
 
-function step_wish(g: FightGame, f: Fighter, a: Attack, dt: number): void {
-  const s = a.skill;
-  if (a.t < s.start) {
-    if (a.shots === 0) {
-      a.shots = 1;
-      const foe = g.opponents(f)
-        .filter(o => o.hp > 0)
-        .sort((p, q) => Math.abs(p.x - f.x) - Math.abs(q.x - f.x))[0];
-      a.anchor = foe ? foe.x : clamp(f.x + f.facing * 240, X_MIN, X_MAX);
-    }
-    let live = g.effects.find(e => e.type === 'wish-mark' && e.fighter === f.id);
-    if (!live) {
-      g.effect('wish-mark', a.anchor, FLOOR - 85, f.data.color, s.start, { fighter: f.id });
-      live = g.effects[g.effects.length - 1];
-    }
-    live.x = a.anchor;
-    live.y = FLOOR - 85;
-    live.max = s.start;
-    live.life = Math.max(.04, s.start - a.t);
-  }
-}
-
 function volley_drums(g: FightGame, f: Fighter, a: Attack): void {
   const s = a.skill;
   const volley = a.burst || s.count || 1;
@@ -2632,39 +2580,6 @@ function volley_parfait(g: FightGame, f: Fighter, a: Attack): void {
         a.emitted = true;
         spawnShot(g, f, a);
         g.effect('parfait', clamp(f.x + f.facing * PARFAIT_DIST, X_MIN, X_MAX), FLOOR, f.data.color, s.life ?? 6.5);
-      }
-    }
-}
-
-function volley_star(g: FightGame, f: Fighter, a: Attack): void {
-  const s = a.skill;
-  const volley = a.burst || s.count || 1;
-  {
-      // 小星星: the stars pour in from the upper left and fall down-right into the lane —
-      // each spawn is backed off up-left by its own flight drift so the landing spots cover
-      // the lane, two staggered sweeps near to far. A missed read chains into the next star.
-      while (a.shots < volley && a.t >= s.start + a.shots * (s.interval ?? .12)) {
-        const i = a.shots;
-        const land = 70 + (i % 5) * STAR_SPACING + (i >= 5 ? STAR_SPACING / 2 : 0);
-        const rise = 250 + (i % 3) * 55;
-        g.projectiles.push({
-          owner: f.id,
-          x: clamp(f.x + f.facing * (land - (STAR_VX / STAR_VY) * rise), X_MIN - 80, X_MAX + 80),
-          y: FLOOR - rise,
-          vx: f.facing * STAR_VX,
-          vy: STAR_VY,
-          life: s.life ?? 1.2,
-          skill: s,
-          color: f.data.color,
-          radius: 11,
-          size: s.size ?? 46,
-          fx: 'star',
-          attack: a,
-          hit: new Set(),
-          trail: [],
-          age: 0,
-        });
-        a.shots++;
       }
     }
 }
@@ -2823,26 +2738,6 @@ function step_change(g: FightGame, f: Fighter, a: Attack, dt: number): void {
     mark.n++;
     mark.next = a.t + gap;
   }
-}
-
-function emit_wish(g: FightGame, f: Fighter, a: Attack): void {
-  const s = a.skill;
-  {
-      // 星之鼓动: the tell dies with the prayer and the star drops in from the upper left,
-      // aimed so its diagonal lands exactly on the pinned spot.
-      const mark = g.effects.find(e => e.type === 'wish-mark' && e.fighter === f.id);
-      if (mark) mark.life = 0;
-      const drop = (FLOOR - 70) - -90;
-      g.projectiles.push({
-        owner: f.id, x: a.anchor - WISH_SLANT * drop, y: -90,
-        vx: WISH_SLANT * WISH_FALL, vy: WISH_FALL,
-        life: 3, skill: s, color: f.data.color,
-        radius: 54, size: s.size ?? 480,         fx: 'star-fall',
-        attack: a, hit: new Set(), trail: [], age: 0, solid: s.solid,
-      });
-      g.shake = 6;
-      a.t = Math.max(a.t, s.duration - .4);
-    }
 }
 
 function emit_world(g: FightGame, f: Fighter, a: Attack): void {
@@ -3020,13 +2915,6 @@ function emit_summit(g: FightGame, f: Fighter, a: Attack): void {
     o.stun = Math.max(o.stun, .4);
   }
   g.shake = shake;
-}
-
-function after_star_fall(g: FightGame, p: Projectile, _dt: number): boolean {
-  if (p.y < FLOOR - 70) return false;
-  p.life = 0;
-  wishBurst(g, p, g.fighterById(p.owner));
-  return true;
 }
 
 function pulse_smile_wave(g: FightGame, p: Projectile, target: Fighter): void {
@@ -3383,13 +3271,11 @@ SCRIPTS['bushido'] = {
 SCRIPTS['invade'] = Object.assign(SCRIPTS['invade'] ?? {}, { update: step_invade, customDash: true });
 SCRIPTS['onegai'] = Object.assign(SCRIPTS['onegai'] ?? {}, { update: step_onegai, noMelee: true });
 SCRIPTS['compose'] = Object.assign(SCRIPTS['compose'] ?? {}, { update: step_compose, skipCount: true, noMelee: true });
-SCRIPTS['wish'] = Object.assign(SCRIPTS['wish'] ?? {}, { update: step_wish, skipVolley: true, skipCount: true });
 SCRIPTS['drums'] = Object.assign(SCRIPTS['drums'] ?? {}, { volley: volley_drums });
 SCRIPTS['happymusic'] = Object.assign(SCRIPTS['happymusic'] ?? {}, { volley: volley_music });
 // 108 samples at the 120 Hz step cover the 0.9s life; 112 leaves a little headroom.
 SCRIPTS['music-note'] = Object.assign(SCRIPTS['music-note'] ?? {}, { home: 'seek', trail: 112 });
 SCRIPTS['parfait'] = Object.assign(SCRIPTS['parfait'] ?? {}, { volley: volley_parfait, spawn: 'zone' });
-SCRIPTS['star'] = Object.assign(SCRIPTS['star'] ?? {}, { volley: volley_star });
 SCRIPTS['riff'] = Object.assign(SCRIPTS['riff'] ?? {}, { swing: swing_riff, holdFrom: 1, release: .3, settle: .3, cd: { tap: RIFF_CD_TAP, max: RIFF_CD_MAX, waves: RIFF_WAVES } });
 SCRIPTS['sing'] = Object.assign(SCRIPTS['sing'] ?? {}, { swing: swing_sing });
 SCRIPTS['crown'] = Object.assign(SCRIPTS['crown'] ?? {}, { swing: swing_crown });
@@ -3426,7 +3312,6 @@ function volley_trash(g: FightGame, f: Fighter, a: Attack): void {
 }
 
 SCRIPTS['trash'] = Object.assign(SCRIPTS['trash'] ?? {}, { volley: volley_trash, hitY: 100, trail: 0 });
-SCRIPTS['wish'] = Object.assign(SCRIPTS['wish'] ?? {}, { emit: emit_wish, skipVolley: true, skipCount: true });
 SCRIPTS['world'] = Object.assign(SCRIPTS['world'] ?? {}, { emit: emit_world });
 SCRIPTS['snip'] = Object.assign(SCRIPTS['snip'] ?? {}, { emit: emit_snip, freeWhenEmitted: true, skipVolley: true, skipCount: true, ownCount: true, mark: 'snip' });
 SCRIPTS['lifedraw'] = Object.assign(SCRIPTS['lifedraw'] ?? {}, {
@@ -6582,7 +6467,6 @@ SCRIPTS['jelly'] = { hue: g => [0, 204, 130, 280][Math.floor(g.random() * 4)] };
 SCRIPTS['whale'] = { after: (g, p) => afterWhale(g, p), emit: emitWhale, skipVolley: true, skipCount: true, wide: true };
 SCRIPTS['butterfly'] = { boomerang: true, hitY: 130, trail: 0, wide: true };
 SCRIPTS['shade'] = { flash(g, f, a) { g.effect('shade', f.x, f.y - 20, f.data.color, .4, { radius: a.skill.range }); } };
-SCRIPTS['star-fall'] = Object.assign(SCRIPTS['star-fall'] ?? {}, { wide: true, after: after_star_fall });
 SCRIPTS['blackhole'] = Object.assign(SCRIPTS['blackhole'] ?? {}, { spawn: 'well' });
 SCRIPTS['donut'] = Object.assign(SCRIPTS['donut'] ?? {}, { variant: donutVariant });
 SCRIPTS['smile-wave'] = Object.assign(SCRIPTS['smile-wave'] ?? {}, { pulse: pulse_smile_wave });

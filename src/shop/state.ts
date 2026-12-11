@@ -4,8 +4,8 @@ import { cssUrl } from '../assets/loader.ts';
 import { applySkin, skinIdFromItem } from '../data/skins.ts';
 import { STAGES } from '../data/stages.ts';
 import type { CharacterData, StageData } from '../data/types.ts';
-import { clearFlag, equip, equipped, grant, hasFlag, onInventory, owns, setFlag } from '../save/inventory.ts';
-import { earn, spend, shards } from '../save/wallet.ts';
+import { clearFlag, equip, equipped, GIFT_FLAG, grant, hasFlag, onInventory, owns, setFlag } from '../save/inventory.ts';
+import { refundPurchase, spend } from '../save/wallet.ts';
 import { hintExportOnce } from '../ui/saveUi.ts';
 import { SKINS } from '../theme/skins.ts';
 import { ITEM_BY_ID, itemsOf, slotOf, type ItemDef, type Kind } from './catalog.ts';
@@ -28,9 +28,8 @@ export function buy(id: string): BuyResult {
   const item = ITEM_BY_ID.get(id);
   if (!item || item.price == null) return 'unknown';
   if (has(id)) return 'owned';
-  if (shards() < item.price) return 'poor';
-  if (!spend(item.price)) return 'poor';
-  if (!grant(id)) { earn(item.price); return 'unknown'; }
+  if (!spend(item.price, id)) return 'poor';
+  if (!grant(id)) { refundPurchase(id); return 'unknown'; }
   if (item.kind === 'skin') wear(item);
   hintExportOnce();
   return 'ok';
@@ -60,7 +59,6 @@ export function dressCharacter(c: CharacterData, skinId?: string | null): Charac
 }
 
 /* ---- 首场赠礼：第一次进商店，在祥子和爱音里任选一个终幕。名单是写死的，以后上架别的终幕也不会出现在这里。 ---- */
-const GIFT = 'gift-finale';
 const GIFT_FINALES = ['finale:sakiko', 'finale:anon'];
 
 export function giftOptions(): ItemDef[] {
@@ -70,13 +68,13 @@ export function giftOptions(): ItemDef[] {
   });
 }
 
-export const giftPending = () => !hasFlag(GIFT) && giftOptions().length > 0;
+export const giftPending = () => !hasFlag(GIFT_FLAG) && giftOptions().length > 0;
 
 export function takeGift(id: string): boolean {
   const item = ITEM_BY_ID.get(id);
-  if (!item || !GIFT_FINALES.includes(id) || hasFlag(GIFT) || has(id)) return false;
+  if (!item || !GIFT_FINALES.includes(id) || hasFlag(GIFT_FLAG) || has(id)) return false;
   if (!grant(id)) return false;
-  setFlag(GIFT);
+  setFlag(GIFT_FLAG);
   return true;
 }
 export function skipGiftForNow(): void { /* 不记：下次进商店还会问。 */ }

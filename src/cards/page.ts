@@ -45,8 +45,10 @@ import {
 } from './run.ts';
 import {
   type BattleAction, battleFoes, type BattleStep, type EventNext, finishRadioRun, newBattleStep, parseRadioSave, RADIO_SAVE_KEY,
-  type RelicSource, restoreBattle, restoreRun, type RewardInfo, type RewardSnapshot, type RunStep, saveRun,
+  type RelicSource, restoreBattle, restoreRadioUnlocks, restoreRun, type RewardInfo, type RewardSnapshot, type RunStep, saveRun,
 } from './save.ts';
+import { onRadioRestore } from './radioProgress.ts';
+import { notifySaveChange, progressKey } from '../save/storage.ts';
 
 export interface CardContext {
   images: ImageCache;
@@ -173,6 +175,10 @@ class CardPage {
   private save = parseRadioSave(null);
   private storedValue: string | null = null;
   private saveIssue = '';
+  private stopRadioRestore = onRadioRestore(() => {
+    restoreRadioUnlocks(this.save);
+    if (!this.$('.cm-radio-menu').hidden) this.showRadioMenu(this.menuScreen);
+  });
   private debugging = false;
   private menuScreen: MenuScreen = 'home';
   private previewTier = 1;
@@ -210,7 +216,7 @@ class CardPage {
   constructor(private readonly ctx: CardContext) {
     setFaceContext(ctx.images, ctx.views);
     try { const raw = localStorage.getItem(SPEED_KEY); const v = Number(raw); if (raw !== null && (v === 0 || v === 1 || v === 2)) this.speed = v; } catch { /* 无痕模式 */ }
-    try { this.storedValue = localStorage.getItem(RADIO_SAVE_KEY); } catch { /* 本次访问仍可游玩 */ }
+    try { this.storedValue = localStorage.getItem(progressKey(RADIO_SAVE_KEY)); } catch { /* 本次访问仍可游玩 */ }
     this.save = parseRadioSave(this.storedValue);
     this.root = document.createElement('div');
     this.root.className = 'cm';
@@ -542,16 +548,17 @@ class CardPage {
     });
   }
 
-  private persist(): void {
+  private persist(progressChanged = false): void {
     try {
-      if (localStorage.getItem(RADIO_SAVE_KEY) !== this.storedValue) {
+      if (localStorage.getItem(progressKey(RADIO_SAVE_KEY)) !== this.storedValue) {
         this.saveIssue = '另一个页面已更新存档。返回电台后可载入最新进度。';
         return;
       }
       const next = JSON.stringify(this.save);
-      localStorage.setItem(RADIO_SAVE_KEY, next);
+      localStorage.setItem(progressKey(RADIO_SAVE_KEY), next);
       this.storedValue = next;
       this.saveIssue = '';
+      if (progressChanged) notifySaveChange();
     } catch {
       this.saveIssue = '浏览器无法写入存档，刷新或关闭页面后可能丢失进度。';
     }
@@ -561,8 +568,9 @@ class CardPage {
     this.step = step;
     if (this.debugging || !this.run) return;
     this.save.active = saveRun(this.run, step);
+    const collected = this.save.collected.length;
     this.save.collected = [...new Set([...this.save.collected, ...this.run.relics])];
-    this.persist();
+    this.persist(this.save.collected.length > collected);
   }
 
   private showHome(): void {
@@ -584,7 +592,7 @@ class CardPage {
     this.$('.cm-modal').hidden = true;
     this.$('.cm-map-host').replaceChildren();
     try {
-      const value = localStorage.getItem(RADIO_SAVE_KEY);
+      const value = localStorage.getItem(progressKey(RADIO_SAVE_KEY));
       if (value !== this.storedValue) {
         this.storedValue = value;
         this.save = parseRadioSave(value);
@@ -595,6 +603,7 @@ class CardPage {
   }
 
   private showRadioMenu(screen: MenuScreen): void {
+    restoreRadioUnlocks(this.save);
     this.menuScreen = screen;
     const host = this.$('.cm-radio-menu');
     host.dataset.screen = screen;
@@ -2061,7 +2070,7 @@ class CardPage {
     const run = this.run!;
     const unlocked = !this.debugging && finishRadioRun(this.save, run, win);
     this.step = null;
-    if (!this.debugging) this.persist();
+    if (!this.debugging) this.persist(unlocked);
     this.clearOver();
     const ov = document.createElement('div');
     ov.className = 'cm-scene cm-scene-result';
@@ -2763,6 +2772,7 @@ class CardPage {
   }
 
   private exit(): void {
+    this.stopRadioRestore();
     this.stopBattle(null);
     this.stopPick();
     this.mapView?.destroy();

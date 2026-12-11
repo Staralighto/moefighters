@@ -4,8 +4,8 @@
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
 import { registerSection } from '../save/registry.ts';
 import { grant, owns } from '../save/inventory.ts';
-import { count, isRecord, onOtherTab, readJson, writeJson } from '../save/storage.ts';
-import { earn } from '../save/wallet.ts';
+import { count, isRecord, onOtherTab, readJson, writeProgressJson } from '../save/storage.ts';
+import { earnRewards } from '../save/wallet.ts';
 import { readStamps } from '../ui/stamps.ts';
 import { ALBUMS, TASK_BY_ID, TASKS, tasksOf, type TaskCtx, type TaskDef } from './defs.ts';
 import type { MatchFacts } from './facts.ts';
@@ -14,12 +14,13 @@ const KEY = 'mf.tasks';
 interface State { p: Record<string, number>; s: Record<string, string[]>; c: string[]; streak: number }
 
 const ID = /^[\w:-]{1,80}$/;
+const safeKey = (id: string): boolean => ID.test(id) && !Object.hasOwn(Object.prototype, id) && id !== 'prototype';
 function parse(raw: unknown): State {
   const r = isRecord(raw) ? raw : {};
   const p: Record<string, number> = {};
-  if (isRecord(r.p)) for (const [k, v] of Object.entries(r.p)) if (ID.test(k)) { const n = count(v, 0, 1e6); if (n) p[k] = n; }
+  if (isRecord(r.p)) for (const [k, v] of Object.entries(r.p)) if (safeKey(k)) { const n = count(v, 0, 1e6); if (n) p[k] = n; }
   const s: Record<string, string[]> = {};
-  if (isRecord(r.s)) for (const [k, v] of Object.entries(r.s)) if (ID.test(k) && Array.isArray(v)) s[k] = [...new Set(v.filter((x): x is string => typeof x === 'string' && ID.test(x)))].slice(0, 200);
+  if (isRecord(r.s)) for (const [k, v] of Object.entries(r.s)) if (safeKey(k) && Array.isArray(v)) s[k] = [...new Set(v.filter((x): x is string => typeof x === 'string' && ID.test(x)))].slice(0, 200);
   const c = Array.isArray(r.c) ? [...new Set(r.c.filter((x): x is string => typeof x === 'string' && ID.test(x)))] : [];
   return { p, s, c, streak: count(r.streak, 0, 1e6) };
 }
@@ -28,8 +29,9 @@ let st = parse(readJson(KEY));
 const listeners = new Set<() => void>();
 export function onTasks(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn); }
 onOtherTab(KEY, () => { st = parse(readJson(KEY)); for (const fn of listeners) fn(); });
-function commit(): boolean {
-  if (!writeJson(KEY, st)) return false;
+function commit(next = st): boolean {
+  if (!writeProgressJson(KEY, next)) return false;
+  st = next;
   for (const fn of listeners) fn();
   return true;
 }
@@ -63,24 +65,23 @@ export function claimable(album?: string): Claimable[] {
 export function claim(ids: readonly string[]): { shards: number; items: string[]; count: number } {
   const ready = new Map(claimable().map(c => [c.id, c]));
   const prev = st.c.slice();
-  let shards = 0, n = 0;
+  const rewards: [string, number][] = [];
+  const claimed: string[] = [];
   const items: string[] = [];
   for (const id of ids) {
     const c = ready.get(id);
-    if (!c || st.c.includes(id)) continue;
+    if (!c || claimed.includes(id)) continue;
     if (c.item && !owns(c.item)) {
       if (!grant(c.item)) continue;
       items.push(c.item);
     }
-    st.c.push(id);
-    shards += c.reward;
-    n++;
+    claimed.push(id);
+    if (c.reward > 0) rewards.push([`task:${id}`, c.reward]);
   }
   const none = { shards: 0, items: [] as string[], count: 0 };
-  if (!n) return none;
-  if (!commit()) { st.c = prev; return none; }
-  if (shards > 0 && !earn(shards)) { st.c = prev; commit(); return none; }
-  return { shards, items, count: n };
+  if (!claimed.length || (rewards.length && !earnRewards(rewards))) return none;
+  if (!commit({ ...st, c: [...prev, ...claimed] })) return none;
+  return { shards: rewards.reduce((sum, [, amount]) => sum + amount, 0), items, count: claimed.length };
 }
 
 function ctx(): TaskCtx {
@@ -137,19 +138,28 @@ export function totals(): { done: number; all: number; ready: number } {
   return { done: TASKS.filter(isDone).length, all: TASKS.length, ready: claimable().length };
 }
 
+function mergeTasks(a: State, b: State): State {
+  const p = { ...a.p };
+  for (const [k, v] of Object.entries(b.p)) p[k] = Math.max(p[k] ?? 0, v);
+  const s = { ...a.s };
+  for (const [k, v] of Object.entries(b.s)) s[k] = [...new Set([...(s[k] ?? []), ...v])];
+  return { p, s, c: [...new Set([...a.c, ...b.c])], streak: Math.max(a.streak, b.streak) };
+}
+
 registerSection<State>({
   id: 'tasks',
   version: 1,
   read: () => st,
   parse: raw => isRecord(raw) ? parse(raw) : null,
-  merge: (a, b) => {
-    const p = { ...a.p };
-    for (const [k, v] of Object.entries(b.p)) p[k] = Math.max(p[k] ?? 0, v);
-    const s = { ...a.s };
-    for (const [k, v] of Object.entries(b.s)) s[k] = [...new Set([...(s[k] ?? []), ...v])];
-    return { p, s, c: [...new Set([...a.c, ...b.c])], streak: Math.max(a.streak, b.streak) };
+  merge: mergeTasks,
+  write: v => writeProgressJson(KEY, v),
+  cloud: {
+    merge: (a, b) => ({ ...mergeTasks(a, b), streak: a.streak }),
+    write: commit,
+    dump: ({ p, s, c }) => Object.keys(p).length || Object.keys(s).length || c.length
+      ? { p, s: Object.fromEntries(Object.entries(s).map(([id, ids]) => [id, [...ids].sort()])), c: [...c].sort() }
+      : undefined,
   },
-  write: v => writeJson(KEY, v),
   isEmpty: v => !Object.keys(v.p).length && !Object.keys(v.s).length && !v.c.length,
   summary: v => {
     const done = TASKS.filter(t => (t.distinct ? (v.s[t.id]?.length ?? 0) : (v.p[t.id] ?? 0)) >= t.goal || v.c.includes(t.id)).length;

@@ -8,6 +8,7 @@ import type { FighterView } from '../render/view.ts';
 import type { MatchSetup } from './select.ts';
 import { ICONS } from './icons.ts';
 import { fitCanvas } from './canvasFit.ts';
+import { count, notifySaveChange, progressKey, readUnscopedJson, writeProgressJson } from '../save/storage.ts';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 
@@ -77,7 +78,7 @@ export interface ChallengeRun {
 /** The saved run of this sub-mode with characters resolved, or null when none is stored or the format is unknown. */
 export function readRun(kind: ChallengeKind): ChallengeRun | null {
   try {
-    const raw = unsavedRuns.has(kind) ? unsavedRuns.get(kind) : localStorage.getItem(RUN_KEYS[kind]);
+    const raw = unsavedRuns.has(kind) ? unsavedRuns.get(kind) : localStorage.getItem(progressKey(RUN_KEYS[kind]));
     if (!raw) return null;
     const want = foeCount(kind);
     const s = JSON.parse(raw) as { stage: unknown; charId: unknown; enemyIds: unknown; picks: unknown; armed: unknown; newBest: unknown };
@@ -115,23 +116,31 @@ export function readRun(kind: ChallengeKind): ChallengeRun | null {
 export function writeRun(kind: ChallengeKind, run: ChallengeRun | null): void {
   const raw = run && JSON.stringify({ stage: run.stage, charId: run.char.id, enemyIds: run.enemies.map(e => e.id), picks: run.picks, armed: run.armed, newBest: run.newBest });
   try {
-    if (raw === null) localStorage.removeItem(RUN_KEYS[kind]);
-    else localStorage.setItem(RUN_KEYS[kind], raw);
+    if (raw === null) localStorage.removeItem(progressKey(RUN_KEYS[kind]));
+    else localStorage.setItem(progressKey(RUN_KEYS[kind]), raw);
     unsavedRuns.delete(kind);
   } catch { unsavedRuns.set(kind, raw); }
 }
 
-/** Highest stage ever cleared in this sub-mode, kept in a cookie. Private mode or a cleared jar just reads as 0. */
-export function readBest(kind: ChallengeKind): number {
+/** Keep earlier cookie records while storing new bests with the rest of this profile. */
+export function readBest(kind: ChallengeKind, scope?: string): number {
+  const key = progressKey(BEST_KEYS[kind], scope);
+  const saved = count(readUnscopedJson(key), 0, 9999);
+  if (key !== BEST_KEYS[kind]) return saved;
   try {
-    const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${BEST_KEYS[kind]}=(\\d+)`));
-    return m ? Math.min(9999, Number(m[1])) : 0;
-  } catch { return 0; }
+    const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${key}=(\\d+)`));
+    return Math.max(saved, m ? count(Number(m[1]), 0, 9999) : 0);
+  } catch { return saved; }
 }
 
 /** Written the moment a stage is cleared, so closing the tab mid-run keeps the record. */
 export function writeBest(kind: ChallengeKind, best: number): void {
-  try { document.cookie = `${BEST_KEYS[kind]}=${best}; path=/; SameSite=Lax; max-age=${BEST_MAX_AGE}`; } catch { /* private mode */ }
+  const key = BEST_KEYS[kind];
+  if (writeProgressJson(key, best) || progressKey(key) !== key) return;
+  try {
+    document.cookie = `${key}=${best}; path=/; SameSite=Lax; max-age=${BEST_MAX_AGE}`;
+    notifySaveChange();
+  } catch { /* private mode */ }
 }
 
 /** The record rolls over to 99+ once it reaches 100. */

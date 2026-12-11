@@ -1,5 +1,6 @@
 import { PLAYABLE_BY_ID } from '../data/characters.ts';
 import { isRecord } from '../save/storage.ts';
+import { restoredRadioProgress } from './radioProgress.ts';
 import { CardBattle, type FoeSpec } from './battle.ts';
 import { MAX_FLOOR, MOBS } from './constants.ts';
 import type { CardDef } from './convert.ts';
@@ -53,9 +54,15 @@ export interface RadioSave {
   active: { run: SavedRun; step: RunStep } | null;
 }
 
-export const RADIO_SAVE_KEY = 'mf-midnight-radio';
+export { RADIO_SAVE_KEY } from './radioProgress.ts';
 const STEP_KINDS = new Set(['map', 'rest', 'shop', 'event', 'relic', 'floor', 'reward', 'battle']);
 const tierInRange = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_DIFFICULTY;
+
+export function restoreRadioUnlocks(save: RadioSave): void {
+  const { unlocked, collected } = restoredRadioProgress();
+  save.unlocked = Math.max(save.unlocked, Math.min(unlocked, MAX_DIFFICULTY));
+  save.collected = [...new Set([...save.collected, ...collected.filter((id): id is RelicId => RELIC_BY_ID.has(id as RelicId))])];
+}
 
 function validFoe(foe: unknown): boolean {
   return isRecord(foe) && Number.isFinite(foe.hp) &&
